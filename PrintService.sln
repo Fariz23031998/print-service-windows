@@ -1,0 +1,34 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{82964EFC-0A5D-478D-8542-640464197043}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PrintService.SampleServer", "src\PrintService.SampleServer\PrintService.SampleServer.csproj", "{20EAAF0F-8745-4B6B-A9B3-B736406C1702}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PrintService", "src\PrintService\PrintService.csproj", "{8132A019-74BB-4AB1-8278-3A52DEB9D720}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{20EAAF0F-8745-4B6B-A9B3-B736406C1702}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{20EAAF0F-8745-4B6B-A9B3-B736406C1702}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{20EAAF0F-8745-4B6B-A9B3-B736406C1702}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{20EAAF0F-8745-4B6B-A9B3-B736406C1702}.Release|Any CPU.Build.0 = Release|Any CPU
+		{8132A019-74BB-4AB1-8278-3A52DEB9D720}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{8132A019-74BB-4AB1-8278-3A52DEB9D720}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{8132A019-74BB-4AB1-8278-3A52DEB9D720}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{8132A019-74BB-4AB1-8278-3A52DEB9D720}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{20EAAF0F-8745-4B6B-A9B3-B736406C1702} = {82964EFC-0A5D-478D-8542-640464197043}
+		{8132A019-74BB-4AB1-8278-3A52DEB9D720} = {82964EFC-0A5D-478D-8542-640464197043}
+	EndGlobalSection
+EndGlobal
