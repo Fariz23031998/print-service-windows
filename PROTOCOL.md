@@ -123,6 +123,8 @@ The agent injects `qr_src` (PNG data URI) when `data` contains `qr`, `serial`, o
 
 `paper.widthMm` / `paper.heightMm` set the page size (label 58×40, receipt 80×200, invoice 210×297 by default if omitted).
 
+`paper.orientation` is `"portrait"` (default) or `"landscape"`. The agent applies template size and orientation to the Windows print job only when **Ignore Windows printer paper settings; use label size and orientation from the template** is enabled in Print Service settings; otherwise it keeps matching the Windows printer’s default paper catalog and orientation.
+
 ## Offline jobs
 
 The **server** keeps pending jobs. On the next `hello` they are replayed. The agent also caches the last templates on disk.

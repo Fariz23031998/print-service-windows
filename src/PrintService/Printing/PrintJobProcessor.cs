@@ -84,9 +84,10 @@ public sealed class PrintJobProcessor : IAsyncDisposable
             if (paper.WidthMm <= 0) paper.WidthMm = DefaultWidth(job.Kind);
             if (paper.HeightMm <= 0) paper.HeightMm = DefaultHeight(job.Kind);
 
-            var html = TemplateRenderer.Render(template.Html, job.Data.ValueKind == JsonValueKind.Undefined
+            var data = job.Data.ValueKind == JsonValueKind.Undefined
                 ? JsonDocument.Parse("{}").RootElement
-                : job.Data);
+                : job.Data;
+            var html = TemplateRenderer.ResolveHtml(job.Html, template.Html, data);
             var png = await _engine.RenderPngAsync(html, paper, cancellationToken);
             using var stream = new MemoryStream(png);
             using var loaded = Image.FromStream(stream);
@@ -108,7 +109,12 @@ public sealed class PrintJobProcessor : IAsyncDisposable
             {
                 var printer = settings.ResolveForJob(job.PrinterName, job.Kind);
                 var copies = job.Copies < 1 ? 1 : job.Copies;
-                await RunOnUiAsync(() => WindowsPrinter.PrintImage(printer.WindowsPrinter, image, paper, copies));
+                await RunOnUiAsync(() => WindowsPrinter.PrintImage(
+                    printer.WindowsPrinter,
+                    image,
+                    paper,
+                    copies,
+                    settings.UseTemplatePaperSettings));
             }
 
             LastJobSummary = $"{DateTime.Now:HH:mm:ss} printed {job.Kind} {job.Id}";

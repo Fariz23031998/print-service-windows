@@ -17,6 +17,7 @@ public sealed class PaperSizeMm
 {
     public double WidthMm { get; set; }
     public double HeightMm { get; set; }
+    public string Orientation { get; set; } = "portrait";
 }
 
 public sealed class PrintTemplate
@@ -43,6 +44,7 @@ public sealed class PrintJob
     public string TemplateId { get; set; } = "";
     public int Copies { get; set; } = 1;
     public JsonElement Data { get; set; }
+    public string? Html { get; set; }
 }
 
 public sealed class Envelope

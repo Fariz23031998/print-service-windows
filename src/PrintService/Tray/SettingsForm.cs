@@ -19,8 +19,21 @@ public sealed class SettingsForm : Form
         Dock = DockStyle.Fill,
     };
     private readonly TextBox _previewFolder = new();
-    private readonly CheckBox _previewOnly = new() { Text = "Preview only (do not send to printer)" };
-    private readonly CheckBox _startWithWindows = new() { Text = "Start with Windows" };
+    private readonly CheckBox _previewOnly = new()
+    {
+        AutoSize = true,
+        Text = "Preview only (do not send to printer)",
+    };
+    private readonly CheckBox _useTemplatePaperSettings = new()
+    {
+        AutoSize = true,
+        Text = "Ignore Windows printer paper settings; use label size and orientation from the template",
+    };
+    private readonly CheckBox _startWithWindows = new()
+    {
+        AutoSize = true,
+        Text = "Start with Windows",
+    };
 
     public AppSettings Result { get; private set; }
 
@@ -29,8 +42,8 @@ public sealed class SettingsForm : Form
         Result = current.Clone();
         Text = "Print Service settings";
         StartPosition = FormStartPosition.CenterScreen;
-        Size = new Size(640, 680);
-        MinimumSize = new Size(560, 620);
+        Size = new Size(640, 720);
+        MinimumSize = new Size(560, 660);
         FormBorderStyle = FormBorderStyle.Sizable;
         MaximizeBox = false;
         MinimizeBox = false;
@@ -90,8 +103,16 @@ public sealed class SettingsForm : Form
 
         AddRow(layout, "Preview folder", _previewFolder);
 
-        var flags = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill };
+        var flags = new FlowLayoutPanel
+        {
+            AutoSize = true,
+            Dock = DockStyle.Fill,
+            FlowDirection = FlowDirection.TopDown,
+            WrapContents = false,
+            AutoScroll = false,
+        };
         flags.Controls.Add(_previewOnly);
+        flags.Controls.Add(_useTemplatePaperSettings);
         flags.Controls.Add(_startWithWindows);
         layout.Controls.Add(new Label { Text = "", AutoSize = true });
         layout.Controls.Add(flags);
@@ -120,6 +141,7 @@ public sealed class SettingsForm : Form
         _locationId.Text = current.LocationId;
         _previewFolder.Text = current.PreviewFolder;
         _previewOnly.Checked = current.PreviewOnly;
+        _useTemplatePaperSettings.Checked = current.UseTemplatePaperSettings;
         _startWithWindows.Checked = current.StartWithWindows;
         RefreshPrinterList();
     }
@@ -141,6 +163,7 @@ public sealed class SettingsForm : Form
             Result.LocationId = _locationId.Text.Trim();
             Result.PreviewFolder = _previewFolder.Text.Trim();
             Result.PreviewOnly = _previewOnly.Checked;
+            Result.UseTemplatePaperSettings = _useTemplatePaperSettings.Checked;
             Result.StartWithWindows = _startWithWindows.Checked;
         }
         base.OnFormClosing(e);

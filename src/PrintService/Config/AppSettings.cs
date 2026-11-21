@@ -120,6 +120,7 @@ public sealed class AppSettings
     public bool StartWithWindows { get; set; } = true;
     public bool PreviewOnly { get; set; }
     public string PreviewFolder { get; set; } = "";
+    public bool UseTemplatePaperSettings { get; set; }
 
     [JsonConverter(typeof(NamedPrinterListConverter))]
     public List<NamedPrinter> Printers { get; set; } = [];
@@ -134,6 +135,7 @@ public sealed class AppSettings
         StartWithWindows = StartWithWindows,
         PreviewOnly = PreviewOnly,
         PreviewFolder = PreviewFolder,
+        UseTemplatePaperSettings = UseTemplatePaperSettings,
         Printers = Printers.Select(printer => printer.Clone()).ToList(),
     };
 

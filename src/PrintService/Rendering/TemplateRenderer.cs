@@ -12,6 +12,16 @@ public static class TemplateRenderer
         return RenderBlock(html, model);
     }
 
+    public static string ResolveHtml(string? renderedHtml, string templateHtml, JsonElement data)
+    {
+        if (!string.IsNullOrWhiteSpace(renderedHtml))
+        {
+            return renderedHtml;
+        }
+
+        return Render(templateHtml, data);
+    }
+
     private static string RenderBlock(string html, Dictionary<string, object?> model)
     {
         var output = new StringBuilder();

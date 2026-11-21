@@ -83,6 +83,7 @@ public sealed class SettingsStore
         target.LocationId = parsed.LocationId?.Trim() ?? target.LocationId;
         target.PreviewOnly = parsed.PreviewOnly;
         target.StartWithWindows = parsed.StartWithWindows;
+        target.UseTemplatePaperSettings = parsed.UseTemplatePaperSettings;
         if (parsed.PreviewFolder is not null) target.PreviewFolder = parsed.PreviewFolder;
         if (parsed.Printers is not null)
         {

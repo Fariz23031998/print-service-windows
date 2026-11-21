@@ -9,6 +9,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PrintService.SampleServer",
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PrintService", "src\PrintService\PrintService.csproj", "{8132A019-74BB-4AB1-8278-3A52DEB9D720}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PrintService.Tests", "src\PrintService.Tests\PrintService.Tests.csproj", "{4C2B8E1A-9F47-4D6E-8A11-6B5D0C7E2F91}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -26,9 +28,14 @@ Global
 		{8132A019-74BB-4AB1-8278-3A52DEB9D720}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{8132A019-74BB-4AB1-8278-3A52DEB9D720}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{8132A019-74BB-4AB1-8278-3A52DEB9D720}.Release|Any CPU.Build.0 = Release|Any CPU
+		{4C2B8E1A-9F47-4D6E-8A11-6B5D0C7E2F91}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{4C2B8E1A-9F47-4D6E-8A11-6B5D0C7E2F91}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{4C2B8E1A-9F47-4D6E-8A11-6B5D0C7E2F91}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{4C2B8E1A-9F47-4D6E-8A11-6B5D0C7E2F91}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{20EAAF0F-8745-4B6B-A9B3-B736406C1702} = {82964EFC-0A5D-478D-8542-640464197043}
 		{8132A019-74BB-4AB1-8278-3A52DEB9D720} = {82964EFC-0A5D-478D-8542-640464197043}
+		{4C2B8E1A-9F47-4D6E-8A11-6B5D0C7E2F91} = {82964EFC-0A5D-478D-8542-640464197043}
 	EndGlobalSection
 EndGlobal

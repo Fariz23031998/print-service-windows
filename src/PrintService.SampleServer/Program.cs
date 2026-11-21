@@ -245,6 +245,7 @@ sealed class PaperSizeMm
 {
     public double WidthMm { get; set; }
     public double HeightMm { get; set; }
+    public string Orientation { get; set; } = "portrait";
 }
 
 sealed class PrintTemplate

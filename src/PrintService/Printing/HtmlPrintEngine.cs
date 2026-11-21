@@ -17,18 +17,41 @@ public sealed class HtmlPrintEngine : IAsyncDisposable
         try
         {
             await EnsureBrowserAsync();
-            var page = await _browser!.NewPageAsync();
+            // CSS millimetres are 96 DPI. The viewport must use that same scale so a
+            // 58×30mm template fills the bitmap instead of sitting in the corner.
+            var widthPx = CssPx(paper.WidthMm);
+            var heightPx = CssPx(paper.HeightMm);
+            await using var context = await _browser!.NewContextAsync(new BrowserNewContextOptions
+            {
+                ViewportSize = new ViewportSize { Width = widthPx, Height = heightPx },
+                DeviceScaleFactor = 2,
+            });
+            var page = await context.NewPageAsync();
             try
             {
-                var widthPx = MmToPx(paper.WidthMm);
-                var heightPx = MmToPx(paper.HeightMm);
-                await page.SetViewportSizeAsync(widthPx, heightPx);
                 await page.EmulateMediaAsync(new PageEmulateMediaOptions { Media = Media.Print });
                 await page.SetContentAsync(html, new PageSetContentOptions { WaitUntil = WaitUntilState.NetworkIdle });
+                await page.EvaluateAsync(
+                    """
+                    () => {
+                      const root = document.documentElement;
+                      const body = document.body;
+                      root.style.margin = "0";
+                      root.style.overflow = "hidden";
+                      if (body) body.style.overflow = "hidden";
+                      const box = document.querySelector(".label") || body;
+                      if (!box) return;
+                      const w = box.scrollWidth || box.getBoundingClientRect().width;
+                      const h = box.scrollHeight || box.getBoundingClientRect().height;
+                      if (w <= 0 || h <= 0) return;
+                      const scale = Math.min(window.innerWidth / w, window.innerHeight / h);
+                      if (scale > 0 && Math.abs(scale - 1) > 0.02) root.style.zoom = String(scale);
+                    }
+                    """);
                 return await page.ScreenshotAsync(new PageScreenshotOptions
                 {
                     Type = ScreenshotType.Png,
-                    FullPage = true,
+                    FullPage = false,
                 });
             }
             finally
@@ -62,11 +85,7 @@ public sealed class HtmlPrintEngine : IAsyncDisposable
         });
     }
 
-    private static int MmToPx(double mm)
-    {
-        var px = (int)Math.Round(mm / 25.4 * 203);
-        return Math.Max(80, px);
-    }
+    private static int CssPx(double mm) => Math.Max(1, (int)Math.Round(mm / 25.4 * 96));
 
     public async ValueTask DisposeAsync()
     {
