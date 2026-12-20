@@ -15,6 +15,7 @@ public sealed class PrintJobProcessor : IAsyncDisposable
     private readonly TemplateStore _templates;
     private readonly HtmlPrintEngine _engine = new();
     private readonly ConcurrentQueue<PrintJob> _queue = new();
+    private readonly JobIdTracker _ids = new();
     private readonly SemaphoreSlim _signal = new(0);
     private readonly CancellationTokenSource _cts = new();
     private readonly SynchronizationContext _ui;
@@ -39,15 +40,22 @@ public sealed class PrintJobProcessor : IAsyncDisposable
         _worker = Task.Run(() => LoopAsync(_cts.Token));
     }
 
-    public void Enqueue(PrintJob job)
+    public EnqueueResult Enqueue(PrintJob job)
     {
         if (string.IsNullOrWhiteSpace(job.Id))
         {
             job.Id = Guid.NewGuid().ToString("N");
         }
+        var result = _ids.TryBegin(job.Id);
+        if (result != EnqueueResult.Queued)
+        {
+            Progress?.Invoke($"Skipped duplicate {job.Kind} job {job.Id} ({result}).");
+            return result;
+        }
         _queue.Enqueue(job);
         _signal.Release();
         Progress?.Invoke($"Queued {job.Kind} job {job.Id}.");
+        return result;
     }
 
     private async Task LoopAsync(CancellationToken cancellationToken)
@@ -152,12 +160,14 @@ public sealed class PrintJobProcessor : IAsyncDisposable
             AppLog.Info(
                 $"{LastJobSummary} (templateMs={templateMs} renderMs={renderMs} monoMs={monoMs} " +
                 $"spoolMs={spoolMs} totalMs={total.ElapsedMilliseconds})");
+            _ids.Finish(job.Id, printed: true);
             JobFinished?.Invoke(job, true, null);
         }
         catch (Exception ex)
         {
             LastJobSummary = $"{DateTime.Now:HH:mm:ss} failed {job.Kind} {job.Id}: {ex.Message}";
             AppLog.Error($"Job {job.Id} failed", ex);
+            _ids.Finish(job.Id, printed: false);
             JobFinished?.Invoke(job, false, ex.Message);
         }
     }

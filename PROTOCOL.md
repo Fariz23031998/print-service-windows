@@ -47,6 +47,8 @@ Sent after each job finishes.
 { "type": "result", "jobId": "abc", "ok": true, "error": null }
 ```
 
+`ok: true` means the job was printed (or saved as a preview) and the server can drop it. `ok: false` carries the failure text in `error`; the server should keep the job and offer it again later (for example in the next `hello`) instead of deleting it.
+
 ### `pong`
 
 Reply to server `ping`.
@@ -128,6 +130,16 @@ The agent injects `qr_src` (PNG data URI) when `data` contains `qr`, `serial`, o
 ## Offline jobs
 
 The **server** keeps pending jobs. On the next `hello` they are replayed. The agent also caches the last templates on disk.
+
+## Duplicate jobs
+
+The agent de-duplicates by `job.id`:
+
+- A job id that is already queued or printing is ignored.
+- A job id printed successfully in the last hour (up to 500 ids) is not printed again; the agent re-sends `result` with `ok: true` so the server can drop it. This covers results lost during a disconnect.
+- A job id that failed is forgotten, so a replay prints it again.
+
+The server should send each job to a single station.
 
 ## Sample server
 

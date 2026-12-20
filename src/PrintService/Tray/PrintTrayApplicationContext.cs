@@ -49,10 +49,10 @@ public sealed class PrintTrayApplicationContext : ApplicationContext
         _gateway.HelloReceived += (templates, jobs) =>
         {
             _templates.Replace(templates);
-            foreach (var job in jobs) _processor.Enqueue(job);
+            foreach (var job in jobs) EnqueueJob(job);
         };
         _gateway.TemplatesReceived += templates => _templates.Replace(templates);
-        _gateway.PrintReceived += job => _processor.Enqueue(job);
+        _gateway.PrintReceived += EnqueueJob;
         _processor.JobFinished += (job, ok, error) =>
         {
             _ = _gateway.SendResultAsync(job.Id, ok, error);
@@ -66,6 +66,15 @@ public sealed class PrintTrayApplicationContext : ApplicationContext
         _processor.Start();
         _gateway.Start();
         AppLog.Info("Print Service started.");
+    }
+
+    private void EnqueueJob(PrintJob job)
+    {
+        if (_processor.Enqueue(job) == EnqueueResult.AlreadyPrinted)
+        {
+            // The server never got our result; confirm again instead of printing a second copy.
+            _ = _gateway.SendResultAsync(job.Id, true, null);
+        }
     }
 
     private ContextMenuStrip BuildMenu()
