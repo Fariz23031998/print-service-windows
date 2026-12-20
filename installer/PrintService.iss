@@ -44,7 +44,8 @@ VersionInfoVersion={#MyAppNumericVersion}
 VersionInfoProductName={#MyAppName}
 VersionInfoProductVersion={#MyAppVersion}
 SetupMutex=PrintServiceSetupMutex
-CloseApplications=yes
+SetupLogging=yes
+CloseApplications=force
 RestartApplications=no
 MinVersion=10.0
 InfoBeforeFile=Welcome.txt
@@ -54,7 +55,8 @@ DisableWelcomePage=no
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
-Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: unchecked
+; Named "desktopshortcut" (not "desktopicon") so upgrades from builds where it defaulted to unchecked get the new default.
+Name: "desktopshortcut"; Description: "Create a &desktop shortcut"; GroupDescription: "Additional shortcuts:"
 Name: "autostart"; Description: "Start Print Service when I sign in to Windows"; GroupDescription: "Startup:"; Flags: checkedonce
 
 [Files]
@@ -62,9 +64,9 @@ Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
-Name: "{group}\User Guide"; Filename: "{app}\docs\USER_GUIDE.md"
+Name: "{group}\User Guide"; Filename: "{app}\docs\UserGuide.pdf"
 Name: "{group}\Uninstall {#MyAppName}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopshortcut
 
 [Registry]
 ; Startup entry (current user). The app also manages this from Settings.
@@ -74,13 +76,64 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
-; Stop tray app before removing files (best-effort)
-Filename: "{sys}\taskkill.exe"; Parameters: "/IM {#MyAppExeName} /F"; Flags: runhidden; RunOnceId: "StopPrintService"
-Filename: "{sys}\taskkill.exe"; Parameters: "/IM PrintService.BarTender.Host.exe /F"; Flags: runhidden; RunOnceId: "StopBarTenderHost"
+; Stop tray app and child tree before removing files (best-effort)
+Filename: "{sys}\taskkill.exe"; Parameters: "/F /T /IM {#MyAppExeName}"; Flags: runhidden; RunOnceId: "StopPrintService"
+Filename: "{sys}\taskkill.exe"; Parameters: "/F /T /IM PrintService.BarTender.Host.exe"; Flags: runhidden; RunOnceId: "StopBarTenderHost"
 
 [Code]
+const
+  EVENT_MODIFY_STATE = $0002;
+  SingleInstanceMutex = 'Global\PrintService.Tray.SingleInstance';
+  ShutdownEventName = 'Global\PrintService.Tray.Shutdown';
+
 var
   InstalledVersion: String;
+
+function OpenEventW(dwDesiredAccess: Cardinal; bInheritHandle: BOOL; lpName: String): THandle;
+external 'OpenEventW@kernel32.dll stdcall';
+
+function SetEvent(hEvent: THandle): BOOL;
+external 'SetEvent@kernel32.dll stdcall';
+
+function CloseHandle(hObject: THandle): BOOL;
+external 'CloseHandle@kernel32.dll stdcall';
+
+procedure StopRunningService();
+var
+  ShutdownEvent: THandle;
+  I, ResultCode: Integer;
+  TaskKill: String;
+begin
+  { Signal 1.1.1+ builds to exit gracefully so Playwright (node.exe) and BarTender host shut down cleanly. }
+  ShutdownEvent := OpenEventW(EVENT_MODIFY_STATE, False, ShutdownEventName);
+  if ShutdownEvent <> 0 then
+  begin
+    Log('Signaling running Print Service to shut down gracefully.');
+    SetEvent(ShutdownEvent);
+    CloseHandle(ShutdownEvent);
+    for I := 1 to 30 do
+    begin
+      if not CheckForMutexes(SingleInstanceMutex) then
+        Break;
+      Sleep(100);
+    end;
+  end;
+
+  { Force-terminate any remaining Print Service (including older 1.0.0/1.1.0 builds) and its child tree. }
+  TaskKill := ExpandConstant('{sys}\taskkill.exe');
+  Exec(TaskKill, '/F /T /IM {#MyAppExeName}', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Log('taskkill {#MyAppExeName} exited with code ' + IntToStr(ResultCode));
+  Exec(TaskKill, '/F /T /IM PrintService.BarTender.Host.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Log('taskkill PrintService.BarTender.Host.exe exited with code ' + IntToStr(ResultCode));
+
+  for I := 1 to 20 do
+  begin
+    if not CheckForMutexes(SingleInstanceMutex) then
+      Break;
+    Sleep(100);
+  end;
+  Sleep(250);
+end;
 
 function GetInstalledVersion(): String;
 begin
@@ -136,9 +189,19 @@ begin
       + 'Installed version ' + InstalledVersion + ' will be updated to {#MyAppVersion}. Your settings are kept.';
 end;
 
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  StopRunningService();
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
-  if CurUninstallStep = usPostUninstall then
+  if CurUninstallStep = usUninstall then
+  begin
+    StopRunningService();
+  end
+  else if CurUninstallStep = usPostUninstall then
   begin
     // Leave %AppData%\PrintService so settings survive reinstall.
     // Startup Run value is removed via [Registry] Flags: uninsdeletevalue when installed with autostart,

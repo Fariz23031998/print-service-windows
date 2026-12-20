@@ -5,6 +5,7 @@ namespace PrintService;
 internal static class Program
 {
     private const string MutexName = "Global\\PrintService.Tray.SingleInstance";
+    internal const string ShutdownEventName = "Global\\PrintService.Tray.Shutdown";
 
     [STAThread]
     private static void Main()
@@ -36,8 +37,27 @@ internal static class Program
                 return;
             }
 
+            using var shutdownEvent = new EventWaitHandle(false, EventResetMode.ManualReset, ShutdownEventName);
+            shutdownEvent.Reset();
+
             ApplicationConfiguration.Initialize();
-            Application.Run(new PrintTrayApplicationContext());
+            var context = new PrintTrayApplicationContext();
+            var registration = ThreadPool.RegisterWaitForSingleObject(
+                shutdownEvent,
+                static (state, _) => ((PrintTrayApplicationContext)state!).RequestExit(),
+                context,
+                Timeout.Infinite,
+                executeOnlyOnce: true);
+            try
+            {
+                Application.Run(context);
+            }
+            finally
+            {
+                registration.Unregister(null);
+                // Dispose Playwright (node.exe / Chromium) and BarTender host before releasing the mutex.
+                Task.Run(context.DisposeEnginesAsync).Wait(TimeSpan.FromSeconds(4));
+            }
         }
         catch (Exception ex)
         {

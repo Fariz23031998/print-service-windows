@@ -20,14 +20,18 @@ This is a **user-session tray app**, not a Windows service. It runs while you ar
 
 1. Run `PrintService-Setup-x.y.z.exe` (from your IT team or the `dist` folder after a build).
 2. Choose the install folder (default: `%LocalAppData%\Programs\PrintService`).
-3. Leave **Launch Print Service** checked if you want it to start immediately.
-4. Finish the wizard.
+3. Keep **Create a desktop shortcut** checked (the default) to get a **Print Service** icon on your desktop.
+4. Leave **Launch Print Service** checked if you want it to start immediately.
+5. Finish the wizard.
 
 The installer:
 
-- Copies the app files
-- Creates a Start Menu shortcut
+- Copies the app files, including this guide as a PDF (`docs\UserGuide.pdf` in the install folder)
+- Creates Start Menu shortcuts for **Print Service** and the **User Guide**
+- Creates a desktop shortcut (unless you unchecked it)
 - Optionally starts Print Service
+
+If an older version is already installed, setup shows the installed and new version numbers and keeps your settings.
 - Registers an uninstaller in **Apps & features**
 
 **Start with Windows** is enabled by default the first time the app saves settings (current user only).
@@ -58,7 +62,7 @@ The installer:
 | Gray | Offline / reconnecting |
 | Gold | Used during busy/processing states in some builds |
 
-Hover the icon for a short status text (`Print Service — Connected`, etc.).
+Hover the icon for the version and a short status text (`Print Service 1.1.0 — Connected`, etc.).
 
 ### Tray menu
 
@@ -70,6 +74,8 @@ Hover the icon for a short status text (`Print Service — Connected`, etc.).
 | Printers | Lists configured logical printers and their Windows devices |
 | Settings… | Server, token, station, printers, options |
 | Open log folder | Opens `%AppData%\PrintService\logs` |
+| User guide | Opens this guide (PDF) |
+| Version | Installed version and build (not clickable); tell support this number when reporting a problem |
 | Exit | Quits the app (stops printing until started again) |
 
 **Double-click** the tray icon to open the **status window** (connection, last job, printers, live log). Closing that window does **not** exit the app.
@@ -146,7 +152,7 @@ Use **Open log folder** from the tray menu, or paste `%AppData%\PrintService` in
 
 | Problem | What to try |
 |---------|-------------|
-| No tray icon | Check the overflow (^) area; start **Print Service** from the Start Menu |
+| No tray icon | Check the overflow (^) area; start **Print Service** from the desktop shortcut or the Start Menu |
 | “Already running” | The app is single-instance; look for the existing tray icon |
 | Offline / auth failed | Verify Server URL and Token; confirm firewall allows WebSocket; click **Reconnect** |
 | Job fails: printer not configured | Add a named printer whose **Name** matches the job’s `printerName` |

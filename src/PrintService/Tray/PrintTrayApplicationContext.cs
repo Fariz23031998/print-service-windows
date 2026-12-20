@@ -1,3 +1,4 @@
+using Microsoft.Win32;
 using PrintService.BarTender;
 using PrintService.Config;
 using PrintService.Gateway;
@@ -20,6 +21,7 @@ public sealed class PrintTrayApplicationContext : ApplicationContext
     private Icon? _connectedIcon;
     private Icon? _offlineIcon;
     private Icon? _busyIcon;
+    private int _exiting;
 
     public PrintTrayApplicationContext()
     {
@@ -64,6 +66,8 @@ public sealed class PrintTrayApplicationContext : ApplicationContext
         _processor.Progress += message => AppLog.Info(message);
 
         _ = _statusForm.Handle;
+        _statusForm.ShutdownRequested += RequestExit;
+        SystemEvents.SessionEnding += OnSessionEnding;
         _statusForm.Bind(AppLog.Tail());
         RefreshStatusWindow();
         _processor.Start();
@@ -122,10 +126,44 @@ public sealed class PrintTrayApplicationContext : ApplicationContext
                 UseShellExecute = true,
             });
         });
+        menu.Items.Add("User guide", null, (_, _) => OpenUserGuide());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripMenuItem($"Version {AppVersion.Display}") { Enabled = false });
         menu.Items.Add("Exit", null, (_, _) => ExitThread());
         return menu;
+    }
+
+    private static void OpenUserGuide()
+    {
+        var path = AppPaths.UserGuidePdf;
+        if (!File.Exists(path))
+        {
+            AppLog.Warn($"User guide not found: {path}");
+            MessageBox.Show(
+                $"The user guide was not found:{Environment.NewLine}{path}{Environment.NewLine}{Environment.NewLine}Reinstall Print Service to restore it.",
+                "Print Service",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
+            return;
+        }
+
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = path,
+                UseShellExecute = true,
+            });
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"Could not open user guide '{path}': {ex.Message}");
+            MessageBox.Show(
+                $"Could not open the user guide. Make sure a PDF viewer (such as Microsoft Edge) is installed.{Environment.NewLine}{Environment.NewLine}{path}",
+                "Print Service",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
+        }
     }
 
     private void OpenSettings()
@@ -182,11 +220,21 @@ public sealed class PrintTrayApplicationContext : ApplicationContext
         }
     }
 
+    public void RequestExit()
+    {
+        if (Interlocked.Exchange(ref _exiting, 1) != 0) return;
+        Ui(ExitThread);
+    }
+
+    private void OnSessionEnding(object sender, SessionEndingEventArgs e) => RequestExit();
+
     protected override void ExitThreadCore()
     {
+        Interlocked.Exchange(ref _exiting, 1);
+        SystemEvents.SessionEnding -= OnSessionEnding;
+        _statusForm.ShutdownRequested -= RequestExit;
         _icon.Visible = false;
         _gateway.Dispose();
-        _ = DisposeEnginesAsync();
         _connectedIcon?.Dispose();
         _offlineIcon?.Dispose();
         _busyIcon?.Dispose();
@@ -195,7 +243,7 @@ public sealed class PrintTrayApplicationContext : ApplicationContext
         base.ExitThreadCore();
     }
 
-    private async Task DisposeEnginesAsync()
+    internal async Task DisposeEnginesAsync()
     {
         try { await _processor.DisposeAsync(); } catch { /* ignore */ }
         try { await _barTender.DisposeAsync(); } catch { /* ignore */ }

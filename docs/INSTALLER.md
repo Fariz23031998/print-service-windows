@@ -6,6 +6,7 @@ Produces `dist\PrintService-Setup-<version>.exe` for Windows 10/11 (x64).
 
 - [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)
 - [Inno Setup 6](https://jrsoftware.org/inno-setup/downloads) (compiler `ISCC.exe`)
+- Microsoft Edge (included with Windows 10/11) or Google Chrome, used headless to print the user guide to PDF
 
 ## One-step build
 
@@ -18,9 +19,16 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build-installer.ps1
 This will:
 
 1. Publish a self-contained `win-x64` app to `dist\publish`
-2. Compile the Inno Setup script in `installer\PrintService.iss`
-3. Write the setup EXE to `dist\`
-4. Also create a portable zip: `dist\PrintService-portable-<version>.zip`
+2. Convert `docs\USER_GUIDE.md` to `dist\publish\docs\UserGuide.pdf` with `src\PrintService.DocsBuilder` (Markdown to HTML, then headless Edge prints the PDF). The build fails if the PDF is not produced.
+3. Compile the Inno Setup script in `installer\PrintService.iss`
+4. Write the setup EXE to `dist\`
+5. Also create a portable zip: `dist\PrintService-portable-<version>.zip`
+
+To regenerate only the PDF:
+
+```powershell
+dotnet run --project src\PrintService.DocsBuilder -c Release -- docs\USER_GUIDE.md dist\UserGuide.pdf 1.1.0
+```
 
 ## Versioning
 
@@ -60,7 +68,8 @@ dotnet publish src\PrintService\PrintService.csproj -c Release -r win-x64 --self
 ## What the installer does
 
 - Installs per-user under `%LocalAppData%\Programs\PrintService` (no admin required by default)
-- Start Menu shortcut
+- Start Menu shortcuts for the app and the PDF user guide
+- Desktop shortcut (checked by default; users can untick it)
 - Optional launch at end of setup
 - Uninstall entry in Apps & features
 - Does **not** remove `%AppData%\PrintService` user data on uninstall

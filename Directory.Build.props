@@ -6,7 +6,7 @@
     name the setup EXE. Bump it here for each release (SemVer: MAJOR.MINOR.PATCH).
   -->
   <PropertyGroup>
-    <Version>1.1.0</Version>
+    <Version>1.1.1</Version>
   </PropertyGroup>
 
 </Project>

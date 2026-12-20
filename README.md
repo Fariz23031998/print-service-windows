@@ -25,6 +25,8 @@ It does not know about your ERP, tasks, or serials. The server sends templates +
 2. Run `dist\PrintService-Setup-<version>.exe` (for example `PrintService-Setup-1.1.0.exe`).
 3. Open **Settings** from the tray icon and enter server URL, token, and named printers.
 
+Setup creates Start Menu shortcuts and a desktop shortcut (checked by default). The user guide ships as `docs\UserGuide.pdf` in the install folder and opens from **User guide** in the tray menu.
+
 Details: [docs/USER_GUIDE.md](docs/USER_GUIDE.md).
 
 ## Run (development)
@@ -43,6 +45,8 @@ The app starts in the notification area with no window. Double-click the tray ic
 - Printers (named printers created in Settings)
 - Settings (server URL, token, station id, location id, named printers, Start with Windows, preview-only)
 - Open log folder
+- User guide (opens the bundled PDF)
+- Version (installed version and build)
 - Exit
 
 Settings and logs: `%AppData%\PrintService\`
@@ -104,7 +108,7 @@ Enabled by default. On first launch the app writes itself to the current user's 
 dotnet build PrintService.sln
 ```
 
-Windows installer (self-contained x64 + Inno Setup):
+Windows installer (self-contained x64 + Inno Setup; the user guide PDF is generated from `docs/USER_GUIDE.md` with headless Microsoft Edge):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\build-installer.ps1

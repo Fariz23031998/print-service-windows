@@ -92,12 +92,18 @@ public sealed class StatusForm : Form
         _printers.Text = FormatPrinters(settings);
     }
 
+    public event Action? ShutdownRequested;
+
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         if (e.CloseReason == CloseReason.UserClosing)
         {
             e.Cancel = true;
             Hide();
+        }
+        else if (e.CloseReason is CloseReason.WindowsShutDown or CloseReason.TaskManagerClosing)
+        {
+            ShutdownRequested?.Invoke();
         }
         base.OnFormClosing(e);
     }

@@ -110,11 +110,17 @@ Write-Host "`n=== Publishing ==="
 & $dotnet @publishArgs
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed with exit code $LASTEXITCODE" }
 
-# Bundle user docs into the app folder for Start Menu / on-disk help
+# Bundle user docs into the app folder for the Start Menu shortcut and the tray "User guide" item
 $docsDest = Join-Path $publishDir "docs"
 New-Item -ItemType Directory -Force -Path $docsDest | Out-Null
-Copy-Item (Join-Path $root "docs\USER_GUIDE.md") (Join-Path $docsDest "USER_GUIDE.md") -Force
 Copy-Item (Join-Path $root "PROTOCOL.md") (Join-Path $docsDest "PROTOCOL.md") -Force -ErrorAction SilentlyContinue
+
+Write-Host "`n=== User guide PDF ==="
+$userGuidePdf = Join-Path $docsDest "UserGuide.pdf"
+& $dotnet run --project (Join-Path $root "src\PrintService.DocsBuilder\PrintService.DocsBuilder.csproj") -c Release -- `
+    (Join-Path $root "docs\USER_GUIDE.md") $userGuidePdf $Version
+if ($LASTEXITCODE -ne 0) { throw "User guide PDF generation failed with exit code $LASTEXITCODE" }
+if (-not (Test-Path $userGuidePdf)) { throw "Expected user guide PDF not found: $userGuidePdf" }
 
 function New-PortableZip([string] $sourceDir, [string] $zipPath) {
     Add-Type -AssemblyName System.IO.Compression
