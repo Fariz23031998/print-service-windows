@@ -112,6 +112,20 @@ public sealed class NamedPrinterListConverter : JsonConverter<List<NamedPrinter>
     }
 }
 
+public sealed class BarTenderSettings
+{
+    public bool Enabled { get; set; }
+    public string DocumentsFolder { get; set; } = "";
+    public string DefaultDocument { get; set; } = "";
+
+    public BarTenderSettings Clone() => new()
+    {
+        Enabled = Enabled,
+        DocumentsFolder = DocumentsFolder,
+        DefaultDocument = DefaultDocument,
+    };
+}
+
 public sealed class AppSettings
 {
     public string ServerUrl { get; set; } = "ws://127.0.0.1:3000/print-gateway/ws";
@@ -123,6 +137,7 @@ public sealed class AppSettings
     public bool PreviewOnly { get; set; }
     public string PreviewFolder { get; set; } = "";
     public bool UseTemplatePaperSettings { get; set; }
+    public BarTenderSettings BarTender { get; set; } = new();
 
     [JsonConverter(typeof(NamedPrinterListConverter))]
     public List<NamedPrinter> Printers { get; set; } = [];
@@ -138,8 +153,19 @@ public sealed class AppSettings
         PreviewOnly = PreviewOnly,
         PreviewFolder = PreviewFolder,
         UseTemplatePaperSettings = UseTemplatePaperSettings,
+        BarTender = (BarTender ?? new BarTenderSettings()).Clone(),
         Printers = Printers.Select(printer => printer.Clone()).ToList(),
     };
+
+    public (string Engine, BarTenderInfo? BarTender) EngineInfo(BarTenderInfo? status = null)
+    {
+        if (BarTender is not { Enabled: true })
+        {
+            return ("html", null);
+        }
+
+        return ("bartender", status ?? new BarTenderInfo());
+    }
 
     public List<StationPrinter> ProtocolPrinters()
         => Printers.Select(printer => printer.ToProtocol()).ToList();

@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>PrintService.BarTender</RootNamespace>
+    <AssemblyName>PrintService.BarTender</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PrintService.BarTender.Host\PrintService.BarTender.Host.csproj"
+                      ReferenceOutputAssembly="false"
+                      SkipGetTargetFrameworkProperties="true"
+                      UndefineProperties="RuntimeIdentifier;SelfContained;PublishSingleFile" />
+  </ItemGroup>
+
+  <Target Name="IncludeBarTenderHostInOutput" AfterTargets="ResolveProjectReferences">
+    <PropertyGroup>
+      <_BtHostExe>$(MSBuildThisFileDirectory)..\PrintService.BarTender.Host\bin\$(Configuration)\net48\PrintService.BarTender.Host.exe</_BtHostExe>
+    </PropertyGroup>
+    <ItemGroup Condition="Exists('$(_BtHostExe)')">
+      <ContentWithTargetPath Include="$(_BtHostExe)">
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+        <TargetPath>PrintService.BarTender.Host.exe</TargetPath>
+      </ContentWithTargetPath>
+    </ItemGroup>
+  </Target>
+
+</Project>

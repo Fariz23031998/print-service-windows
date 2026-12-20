@@ -100,6 +100,36 @@ public class TemplateRendererTests
     }
 
     [Theory]
+    [InlineData("12000.12", "# ##0.00", "12 000.12")]
+    [InlineData("12000", "# ##0.00", "12 000.00")]
+    [InlineData("12000.4", "# ##0", "12 000")]
+    [InlineData("12000.23", "#,##0.00", "12,000.23")]
+    [InlineData("12000.23", "#.##0,00", "12.000,23")]
+    [InlineData("12000.1234", "0.000", "12000.123")]
+    [InlineData("12000", "# ##0.##", "12 000")]
+    [InlineData("12000.5", "# ##0.##", "12 000.5")]
+    [InlineData("1234567", "#,##0", "1,234,567")]
+    [InlineData("-1234.5", "#,##0.00", "-1,234.50")]
+    [InlineData("0.5", "# ##0.00", "0.50")]
+    [InlineData("12000", "# ##0 сум", "12 000 сум")]
+    [InlineData("12000.12", "", "12 000.12")]
+    [InlineData("12000.12", "abc", "12 000.12")]
+    [InlineData("abc", "# ##0", "")]
+    public void FormatNumber_applies_pattern(string price, string pattern, string expected)
+    {
+        Assert.Equal(expected, Render($"{{{{formatNumber price \"{pattern}\"}}}}", $"{{\"price\":\"{price}\"}}"));
+    }
+
+    [Fact]
+    public void RenderText_does_not_escape()
+    {
+        using var data = JsonDocument.Parse("{\"name\":\"Milk & <Co>\",\"price\":12000.5}");
+        Assert.Equal("Milk & <Co>", TemplateRenderer.RenderText("{{ name }}", data.RootElement));
+        Assert.Equal("12,000.50", TemplateRenderer.RenderText("{{formatNumber price \"#,##0.00\"}}", data.RootElement));
+        Assert.Equal("12", TemplateRenderer.RenderText("{{numberPart price 0 -3}}", data.RootElement));
+    }
+
+    [Theory]
     [InlineData("{{numberPart price 0 3}}", "123")]
     [InlineData("{{numberPart price 3 6}}", "000")]
     [InlineData("{{numberPart price -3}}", "000")]

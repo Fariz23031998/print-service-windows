@@ -1,0 +1,16 @@
+Print Service for Windows 10/11
+================================
+
+This installer sets up the Print Service tray agent.
+
+After installation:
+  1. Look for the Print Service icon in the notification area.
+  2. Right-click the icon and open Settings.
+  3. Enter your server URL, token, and add named printers.
+
+Full instructions are in the User Guide (Start Menu → Print Service → User Guide).
+
+Notes:
+  • No administrator rights are required for the default per-user install.
+  • Chromium is downloaded automatically on the first print job.
+  • Your settings are stored in %AppData%\PrintService and are kept on uninstall.

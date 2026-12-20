@@ -14,7 +14,16 @@ public static partial class TemplateRenderer
         var model = ToModel(data);
         var source = NormalizeStashes(html);
         InjectCodes(model, source);
-        return RenderBlock(source, model);
+        return RenderBlock(source, model, escape: true);
+    }
+
+    /// <summary>Render a template as plain text (no HTML escaping), e.g. for BarTender data sources.</summary>
+    public static string RenderText(string template, JsonElement data)
+    {
+        var model = ToModel(data);
+        var source = NormalizeStashes(template);
+        InjectCodes(model, source);
+        return RenderBlock(source, model, escape: false);
     }
 
     public static string ResolveHtml(string? renderedHtml, string templateHtml, JsonElement data)
@@ -56,7 +65,7 @@ public static partial class TemplateRenderer
             .Replace("}}}", "}}", StringComparison.Ordinal)
             .Replace("{{&", "{{", StringComparison.Ordinal);
 
-    private static string RenderBlock(string html, Dictionary<string, object?> model)
+    private static string RenderBlock(string html, Dictionary<string, object?> model, bool escape)
     {
         var output = new StringBuilder();
         var i = 0;
@@ -105,7 +114,7 @@ public static partial class TemplateRenderer
                         {
                             [itemName] = item,
                         };
-                        output.Append(RenderBlock(inner, child));
+                        output.Append(RenderBlock(inner, child, escape));
                     }
                 }
 
@@ -118,7 +127,8 @@ public static partial class TemplateRenderer
                 continue;
             }
 
-            output.Append(Evaluate(expr, model));
+            var value = Evaluate(expr, model);
+            output.Append(escape ? Escape(value) : value);
         }
 
         return output.ToString();
@@ -135,19 +145,18 @@ public static partial class TemplateRenderer
         if (tokens.Count == 0) return "";
         if (tokens.Count == 1 && !tokens[0].Quoted)
         {
-            return Escape(Format(Resolve(model, tokens[0].Text)));
+            return Format(Resolve(model, tokens[0].Text));
         }
 
         var args = tokens.Skip(1).Select(token => ArgValue(token, model)).ToList();
-        var result = tokens[0].Text switch
+        return tokens[0].Text switch
         {
-            "formatNumber" => FormatNumber(args.ElementAtOrDefault(0)),
+            "formatNumber" => FormatNumber(args.ElementAtOrDefault(0), args.ElementAtOrDefault(1)),
             "numberPart" => NumberPart(args.ElementAtOrDefault(0), args.ElementAtOrDefault(1), args.Count > 2, args.ElementAtOrDefault(2)),
             "formatDate" => FormatDate(args.ElementAtOrDefault(0), args.Count > 1 ? args[1] : null),
             // Logos are expanded server-side before templates are cached; drop leftovers.
             _ => "",
         };
-        return Escape(result);
     }
 
     private readonly record struct Token(string Text, bool Quoted);
@@ -180,10 +189,14 @@ public static partial class TemplateRenderer
         };
     }
 
-    internal static string FormatNumber(object? value)
+    internal static string FormatNumber(object? value, object? pattern = null)
     {
         var amount = ToFiniteNumber(value);
         if (amount is null) return "";
+        if (pattern is string text && NumberPattern.TryParse(text, out var parsed))
+        {
+            return parsed.Format(amount.Value);
+        }
         var rounded = Math.Floor(amount.Value * 100 + 0.5) / 100;
         var absFixed = Math.Abs(rounded).ToString("F2", CultureInfo.InvariantCulture);
         var dot = absFixed.IndexOf('.');

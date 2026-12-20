@@ -36,6 +36,18 @@ public sealed class StationPrinter
     public bool Enabled { get; set; } = true;
 }
 
+public sealed class BarTenderDocument
+{
+    public string Name { get; set; } = "";
+    public List<string> DataSources { get; set; } = [];
+}
+
+public sealed class BarTenderInfo
+{
+    public string? Version { get; set; }
+    public List<BarTenderDocument> Documents { get; set; } = [];
+}
+
 public sealed class PrintJob
 {
     public string Id { get; set; } = "";
@@ -45,6 +57,8 @@ public sealed class PrintJob
     public int Copies { get; set; } = 1;
     public JsonElement Data { get; set; }
     public string? Html { get; set; }
+    public string? Engine { get; set; }
+    public string? Document { get; set; }
 }
 
 public sealed class Envelope
@@ -54,6 +68,9 @@ public sealed class Envelope
     public string? StationId { get; set; }
     public string? StationName { get; set; }
     public string? LocationId { get; set; }
+    public string? Engine { get; set; }
+    [JsonPropertyName("bartender")]
+    public BarTenderInfo? BarTender { get; set; }
     public string? JobId { get; set; }
     public bool? Ok { get; set; }
     public string? Error { get; set; }

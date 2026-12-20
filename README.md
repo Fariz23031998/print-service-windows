@@ -12,6 +12,7 @@ It does not know about your ERP, tasks, or serials. The server sends templates +
 - .NET 8 runtime (SDK if you build from source; **not** required for the official self-contained installer)
 - Named printers installed for the current Windows user
 - Chromium (downloaded automatically on first print via Playwright)
+- **Optional — BarTender label mode:** BarTender installed on the station (Automation edition or higher with an active license) and `.NET Framework 4.8` (included with Windows 10/11)
 
 ## Install (Windows 10/11)
 
@@ -82,6 +83,16 @@ Labels and receipts are rendered at the target printer's exact DPI, thresholded 
 
 - Use solid `#000` black text and borders (avoid grey shades).
 - Keep QR/barcode images sharp with `image-rendering: pixelated` and integer module sizes where possible.
+
+## BarTender label integration (optional)
+
+For stations that design labels in Seagull BarTender (`.btw` files):
+
+1. Install and activate **BarTender (Automation edition or higher)** on the station. `Seagull.BarTender.Print.dll` is loaded from the local BarTender installation and is never redistributed.
+2. Place your `.btw` files in a local folder and give each dynamic text/barcode/QR object a **Named Data Source** matching the backend field names (case-insensitive), such as `name`, `price`, `current_price`, `old_price`, `currency`, `barcode`, `code`, `articul`, `sku`, `category`, `unit_name`, `date`, or `time`.
+   A named data source can also hold a template expression as its embedded value, using the same helpers as HTML templates. For example, `price_main` = `{{numberPart price 0 -3}}`, `price_tail` = `{{numberPart price -3}}`, `price_fmt` = `{{formatNumber price "# ##0.00"}}` (patterns such as `"#,##0.00"`, `"#.##0,00"`, `"# ##0"`). The agent evaluates them with the job data before printing. A data source named exactly like a backend field still receives that field's value.
+3. Open **Settings** from the tray icon, check **Use BarTender for labels**, select the **Documents folder** (and optional **Default document**), and click **Check BarTender** to verify the SDK version and discovered named data sources.
+4. Click **Save**. The agent automatically reports `engine: "bartender"` and its `.btw` documents to the backend, switching label printing to BarTender mode while keeping receipts and invoices on HTML.
 
 ## Start with Windows
 

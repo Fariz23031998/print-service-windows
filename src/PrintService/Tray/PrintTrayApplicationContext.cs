@@ -1,3 +1,4 @@
+using PrintService.BarTender;
 using PrintService.Config;
 using PrintService.Gateway;
 using PrintService.Printing;
@@ -9,6 +10,7 @@ public sealed class PrintTrayApplicationContext : ApplicationContext
 {
     private readonly SettingsStore _settings = new();
     private readonly TemplateStore _templates = new();
+    private readonly BarTenderEngine _barTender = new();
     private readonly PrintGatewayClient _gateway;
     private readonly PrintJobProcessor _processor;
     private readonly NotifyIcon _icon;
@@ -23,8 +25,8 @@ public sealed class PrintTrayApplicationContext : ApplicationContext
     {
         _settings.Load();
         _templates.LoadFromDisk();
-        _gateway = new PrintGatewayClient(_settings);
-        _processor = new PrintJobProcessor(_settings, _templates, SynchronizationContext.Current!);
+        _gateway = new PrintGatewayClient(_settings, _barTender);
+        _processor = new PrintJobProcessor(_settings, _templates, SynchronizationContext.Current!, _barTender);
 
         _connectedIcon = TrayIcons.Create(Color.ForestGreen);
         _offlineIcon = TrayIcons.Create(Color.Gray);
@@ -126,7 +128,7 @@ public sealed class PrintTrayApplicationContext : ApplicationContext
 
     private void OpenSettings()
     {
-        using var form = new SettingsForm(_settings.Current);
+        using var form = new SettingsForm(_settings.Current, _barTender);
         if (form.ShowDialog() != DialogResult.OK) return;
         var previous = _settings.Current;
         var next = form.Result;
@@ -137,6 +139,7 @@ public sealed class PrintTrayApplicationContext : ApplicationContext
             || !string.Equals(previous.LocationId, next.LocationId, StringComparison.Ordinal);
         _settings.Save(next);
         WindowsPrinter.ClearCache();
+        _gateway.RefreshDocumentWatcher();
         AppLog.Info("Settings saved.");
         if (reconnect || _gateway.Status != GatewayStatus.Connected)
         {
@@ -181,13 +184,19 @@ public sealed class PrintTrayApplicationContext : ApplicationContext
     {
         _icon.Visible = false;
         _gateway.Dispose();
-        _ = _processor.DisposeAsync();
+        _ = DisposeEnginesAsync();
         _connectedIcon?.Dispose();
         _offlineIcon?.Dispose();
         _busyIcon?.Dispose();
         _icon.Dispose();
         _statusForm.Dispose();
         base.ExitThreadCore();
+    }
+
+    private async Task DisposeEnginesAsync()
+    {
+        try { await _processor.DisposeAsync(); } catch { /* ignore */ }
+        try { await _barTender.DisposeAsync(); } catch { /* ignore */ }
     }
 
     private static string OrDash(string value) => string.IsNullOrWhiteSpace(value) ? "—" : value;

@@ -51,6 +51,11 @@ public sealed class SettingsStore
         SetStartWithWindows(settings.StartWithWindows);
     }
 
+    public void SetInMemory(AppSettings settings)
+    {
+        Current = settings;
+    }
+
     public static bool IsStartWithWindowsEnabled()
     {
         using var key = Registry.CurrentUser.OpenSubKey(RunKey, false);
@@ -85,6 +90,10 @@ public sealed class SettingsStore
         target.StartWithWindows = parsed.StartWithWindows;
         target.UseTemplatePaperSettings = parsed.UseTemplatePaperSettings;
         if (parsed.PreviewFolder is not null) target.PreviewFolder = parsed.PreviewFolder;
+        if (parsed.BarTender is not null)
+        {
+            target.BarTender = parsed.BarTender.Clone();
+        }
         if (parsed.Printers is not null)
         {
             target.Printers = parsed.Printers.Select(printer => printer.Clone()).ToList();

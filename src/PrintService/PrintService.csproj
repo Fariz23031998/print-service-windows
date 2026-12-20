@@ -12,12 +12,20 @@
     <Version>1.0.0</Version>
     <Product>Print Service</Product>
     <Description>Independent Windows tray print agent</Description>
+    <Company>Print Service</Company>
+    <Authors>Print Service</Authors>
+    <AssemblyTitle>Print Service</AssemblyTitle>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
 
   <ItemGroup>
     <None Update="appsettings.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PrintService.BarTender\PrintService.BarTender.csproj" />
   </ItemGroup>
 
   <ItemGroup>

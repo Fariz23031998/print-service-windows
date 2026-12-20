@@ -110,6 +110,8 @@ app.Map("/print-gateway/ws", async context =>
 
     station.StationId = string.IsNullOrWhiteSpace(first.StationId) ? Guid.NewGuid().ToString("N") : first.StationId;
     station.LocationId = first.LocationId;
+    station.Engine = NormalizeEngine(first.Engine);
+    station.BarTender = first.BarTender;
     station.Printers = first.Printers ?? [];
     stations[station.StationId] = station;
 
@@ -132,6 +134,8 @@ app.Map("/print-gateway/ws", async context =>
 
             if (message.Type == "printers")
             {
+                station.Engine = NormalizeEngine(message.Engine);
+                station.BarTender = message.BarTender;
                 station.Printers = message.Printers ?? [];
                 continue;
             }
@@ -163,9 +167,29 @@ bool MatchesLocation(Station station, PrintJob job)
     return string.Equals(job.LocationId, station.LocationId, StringComparison.OrdinalIgnoreCase);
 }
 
+string NormalizeEngine(string? engine)
+    => string.Equals(engine?.Trim(), "bartender", StringComparison.OrdinalIgnoreCase)
+        ? "bartender"
+        : "html";
+
 bool MatchesJob(Station station, PrintJob job)
 {
-    return MatchesLocation(station, job) && MatchesPrinter(station, job);
+    return MatchesLocation(station, job) && MatchesPrinter(station, job) && MatchesEngine(station, job);
+}
+
+bool MatchesEngine(Station station, PrintJob job)
+{
+    if (!string.Equals(job.Kind?.Trim(), "label", StringComparison.OrdinalIgnoreCase))
+    {
+        return true;
+    }
+
+    if (string.IsNullOrWhiteSpace(job.Engine))
+    {
+        return true;
+    }
+
+    return string.Equals(station.Engine, NormalizeEngine(job.Engine), StringComparison.OrdinalIgnoreCase);
 }
 
 bool MatchesPrinter(Station station, PrintJob job)
@@ -230,6 +254,8 @@ sealed class Station
 {
     public string StationId { get; set; } = "";
     public string? LocationId { get; set; }
+    public string Engine { get; set; } = "html";
+    public JsonElement? BarTender { get; set; }
     public List<StationPrinter> Printers { get; set; } = [];
     public required WebSocket Socket { get; set; }
 }
@@ -263,6 +289,8 @@ sealed class PrintJob
     public string Kind { get; set; } = "";
     public string? PrinterName { get; set; }
     public string TemplateId { get; set; } = "";
+    public string? Engine { get; set; }
+    public string? Document { get; set; }
     public int Copies { get; set; } = 1;
     public string? LocationId { get; set; }
     public JsonElement Data { get; set; }
@@ -277,6 +305,8 @@ sealed class Envelope
     public string? StationId { get; set; }
     public string? StationName { get; set; }
     public string? LocationId { get; set; }
+    public string? Engine { get; set; }
+    public JsonElement? BarTender { get; set; }
     public string? JobId { get; set; }
     public bool? Ok { get; set; }
     public string? Error { get; set; }

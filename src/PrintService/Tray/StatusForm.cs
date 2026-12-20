@@ -104,12 +104,31 @@ public sealed class StatusForm : Form
 
     private static string FormatPrinters(AppSettings settings)
     {
-        if (settings.Printers.Count == 0) return "No printers configured.";
-        return string.Join(Environment.NewLine, settings.Printers.Select(printer =>
+        var lines = new List<string>();
+        if (settings.BarTender is { Enabled: true })
+        {
+            var doc = string.IsNullOrWhiteSpace(settings.BarTender.DefaultDocument)
+                ? "auto"
+                : settings.BarTender.DefaultDocument;
+            lines.Add($"Label engine: BarTender (default: {doc})");
+        }
+        else
+        {
+            lines.Add("Label engine: HTML");
+        }
+
+        if (settings.Printers.Count == 0)
+        {
+            lines.Add("No printers configured.");
+            return string.Join(Environment.NewLine, lines);
+        }
+
+        lines.AddRange(settings.Printers.Select(printer =>
         {
             var windows = string.IsNullOrWhiteSpace(printer.WindowsPrinter) ? "(not set)" : printer.WindowsPrinter;
             var suffix = printer.Enabled ? "" : " [disabled]";
             return $"{printer.Name} ({printer.Kind}) → {windows}{suffix}";
         }));
+        return string.Join(Environment.NewLine, lines);
     }
 }

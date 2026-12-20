@@ -16,11 +16,35 @@ JSON text frames, camelCase field names.
   "stationId": "unique-station-id",
   "stationName": "Warehouse PC",
   "locationId": "optional-routing-key",
+  "engine": "html",
   "printers": [
     { "name": "Warehouse labels", "kind": "label", "enabled": true }
   ]
 }
 ```
+
+When BarTender label integration is enabled on the station, `auth` and `printers` also report `engine: "bartender"` and a `bartender` block listing the SDK version and local `.btw` documents with their named data sources:
+
+```json
+{
+  "type": "auth",
+  "token": "shared-secret",
+  "stationId": "unique-station-id",
+  "stationName": "Warehouse PC",
+  "engine": "bartender",
+  "bartender": {
+    "version": "11.3",
+    "documents": [
+      { "name": "PriceTag.btw", "dataSources": ["name", "price", "barcode"] }
+    ]
+  },
+  "printers": [
+    { "name": "Warehouse labels", "kind": "label", "enabled": true }
+  ]
+}
+```
+
+If `engine` is omitted, the server treats the station as `"html"`.
 
 `locationId` is a hint for the **server**. The agent does not filter jobs itself.
 
@@ -28,11 +52,12 @@ JSON text frames, camelCase field names.
 
 ### `printers`
 
-Sent when the printer list changes while already connected.
+Sent when the printer list, label engine, or local `.btw` document set changes while already connected.
 
 ```json
 {
   "type": "printers",
+  "engine": "html",
   "printers": [
     { "name": "Warehouse labels", "kind": "label", "enabled": true }
   ]
@@ -100,6 +125,31 @@ Print immediately.
 ```
 
 `kind` is `label`, `receipt`, or `invoice`. `printerName` is the logical printer created in the agent. The station prints only if that printer exists, is enabled, matches `kind`, and has a Windows printer assigned.
+
+For BarTender label jobs, the server includes `"engine": "bartender"` and `"document": "PriceTag.btw"`, omits `html`, and sends raw fields in `data`:
+
+```json
+{
+  "type": "print",
+  "job": {
+    "id": "job-uuid",
+    "kind": "label",
+    "engine": "bartender",
+    "document": "PriceTag.btw",
+    "printerName": "Warehouse labels",
+    "templateId": "label",
+    "copies": 1,
+    "data": { "name": "Demo item", "price": "15 000", "barcode": "4780000000012" }
+  }
+}
+```
+
+In BarTender mode:
+- Each top-level scalar in `data` is written to the BarTender named data source (`SubStrings`) with the matching name (case-insensitive).
+- Nested objects are flattened as `a.b`; arrays are skipped; `null` becomes `""`.
+- Named data sources in `.btw` without a matching key in `data` keep their design default value.
+- BarTender renders barcodes and QR codes natively, so `qr_src` is not injected.
+- Receipts and invoices always use HTML templates.
 
 ### `ping` / `auth_failed` / `error`
 

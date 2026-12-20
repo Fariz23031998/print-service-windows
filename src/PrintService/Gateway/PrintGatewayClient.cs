@@ -1,6 +1,7 @@
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
+using PrintService.BarTender;
 using PrintService.Config;
 
 namespace PrintService.Gateway;
@@ -8,10 +9,15 @@ namespace PrintService.Gateway;
 public sealed class PrintGatewayClient : IDisposable
 {
     private readonly SettingsStore _settings;
+    private readonly IBarTenderEngine? _barTender;
     private readonly object _sendGate = new();
+    private readonly object _watcherGate = new();
     private CancellationTokenSource? _loopCts;
     private ClientWebSocket? _socket;
     private Task? _loop;
+    private FileSystemWatcher? _docWatcher;
+    private CancellationTokenSource? _watcherDebounceCts;
+    private string? _watchedFolder;
     private int _reconnectDelayMs = 1000;
 
     public GatewayStatus Status { get; private set; } = GatewayStatus.Offline;
@@ -22,20 +28,23 @@ public sealed class PrintGatewayClient : IDisposable
     public event Action<IReadOnlyList<PrintTemplate>>? TemplatesReceived;
     public event Action<PrintJob>? PrintReceived;
 
-    public PrintGatewayClient(SettingsStore settings)
+    public PrintGatewayClient(SettingsStore settings, IBarTenderEngine? barTender = null)
     {
         _settings = settings;
+        _barTender = barTender;
     }
 
     public void Start()
     {
         Stop();
+        RefreshDocumentWatcher();
         _loopCts = new CancellationTokenSource();
         _loop = Task.Run(() => RunLoopAsync(_loopCts.Token));
     }
 
     public void Stop()
     {
+        DisposeWatcher();
         try
         {
             _loopCts?.Cancel();
@@ -67,12 +76,158 @@ public sealed class PrintGatewayClient : IDisposable
         });
     }
 
-    public Task SendPrintersAsync()
-        => SendAsync(new Envelope
+    public async Task SendPrintersAsync(CancellationToken cancellationToken = default)
+    {
+        var settings = _settings.Current;
+        var (engine, barTender) = await ResolveEngineInfoAsync(settings, cancellationToken);
+        await SendAsync(new Envelope
         {
             Type = "printers",
-            Printers = _settings.Current.ProtocolPrinters(),
+            Engine = engine,
+            BarTender = barTender,
+            Printers = settings.ProtocolPrinters(),
         });
+    }
+
+    public void RefreshDocumentWatcher()
+    {
+        var bt = _settings.Current.BarTender;
+        var folder = bt is { Enabled: true } && !string.IsNullOrWhiteSpace(bt.DocumentsFolder)
+            ? bt.DocumentsFolder.Trim()
+            : null;
+
+        lock (_watcherGate)
+        {
+            if (string.Equals(_watchedFolder, folder, StringComparison.OrdinalIgnoreCase)
+                && (_docWatcher is not null || folder is null))
+            {
+                return;
+            }
+
+            DisposeWatcherUnsafe();
+
+            if (folder is null || !Directory.Exists(folder))
+            {
+                return;
+            }
+
+            try
+            {
+                var watcher = new FileSystemWatcher(folder, "*.btw")
+                {
+                    IncludeSubdirectories = false,
+                    NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size,
+                };
+                watcher.Created += OnDocumentsChanged;
+                watcher.Deleted += OnDocumentsChanged;
+                watcher.Renamed += OnDocumentsChanged;
+                watcher.Changed += OnDocumentsChanged;
+                watcher.EnableRaisingEvents = true;
+                _docWatcher = watcher;
+                _watchedFolder = folder;
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn($"Could not watch BarTender documents folder '{folder}': {ex.Message}");
+            }
+        }
+    }
+
+    private void OnDocumentsChanged(object sender, FileSystemEventArgs e)
+    {
+        CancellationTokenSource cts;
+        lock (_watcherGate)
+        {
+            _watcherDebounceCts?.Cancel();
+            _watcherDebounceCts?.Dispose();
+            _watcherDebounceCts = new CancellationTokenSource();
+            cts = _watcherDebounceCts;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(500, cts.Token);
+                if (Status == GatewayStatus.Connected)
+                {
+                    await SendPrintersAsync(cts.Token);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // superseded by newer file event
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn($"Failed to push updated BarTender documents: {ex.Message}");
+            }
+        });
+    }
+
+    private async Task<(string Engine, BarTenderInfo? BarTender)> ResolveEngineInfoAsync(
+        AppSettings settings,
+        CancellationToken cancellationToken)
+    {
+        if (settings.BarTender is not { Enabled: true })
+        {
+            return settings.EngineInfo();
+        }
+
+        var folder = settings.BarTender.DocumentsFolder;
+        if (_barTender is not null)
+        {
+            try
+            {
+                var inspected = await _barTender.InspectAsync(folder, cancellationToken);
+                return settings.EngineInfo(new BarTenderInfo
+                {
+                    Version = string.IsNullOrWhiteSpace(inspected.Version) ? null : inspected.Version,
+                    Documents = inspected.Documents
+                        .Select(doc => new BarTenderDocument
+                        {
+                            Name = doc.Name,
+                            DataSources = doc.DataSources.ToList(),
+                        })
+                        .ToList(),
+                });
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn($"BarTender inspection failed; falling back to directory scan: {ex.Message}");
+            }
+        }
+
+        return settings.EngineInfo(FallbackScanDocuments(folder));
+    }
+
+    private static BarTenderInfo FallbackScanDocuments(string? folder)
+    {
+        var info = new BarTenderInfo();
+        if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
+        {
+            return info;
+        }
+
+        try
+        {
+            info.Documents = Directory.GetFiles(folder.Trim(), "*.btw", SearchOption.TopDirectoryOnly)
+                .Select(Path.GetFileName)
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
+                .Select(name => new BarTenderDocument { Name = name!, DataSources = [] })
+                .ToList();
+        }
+        catch
+        {
+            // ignore folder scan errors
+        }
+        return info;
+    }
 
     private async Task RunLoopAsync(CancellationToken cancellationToken)
     {
@@ -119,6 +274,8 @@ public sealed class PrintGatewayClient : IDisposable
             throw new InvalidOperationException("Server URL is invalid.");
         }
 
+        var (engine, barTender) = await ResolveEngineInfoAsync(settings, cancellationToken);
+
         var socket = new ClientWebSocket();
         _socket = socket;
         await socket.ConnectAsync(uri, cancellationToken);
@@ -129,6 +286,8 @@ public sealed class PrintGatewayClient : IDisposable
             StationId = settings.StationId,
             StationName = settings.StationName,
             LocationId = string.IsNullOrWhiteSpace(settings.LocationId) ? null : settings.LocationId,
+            Engine = engine,
+            BarTender = barTender,
             Printers = settings.ProtocolPrinters(),
         });
 
@@ -223,6 +382,43 @@ public sealed class PrintGatewayClient : IDisposable
         Status = status;
         StatusText = text;
         StatusChanged?.Invoke(status, text);
+    }
+
+    private void DisposeWatcher()
+    {
+        lock (_watcherGate)
+        {
+            DisposeWatcherUnsafe();
+        }
+    }
+
+    private void DisposeWatcherUnsafe()
+    {
+        try
+        {
+            _watcherDebounceCts?.Cancel();
+            _watcherDebounceCts?.Dispose();
+        }
+        catch
+        {
+            // ignore
+        }
+        _watcherDebounceCts = null;
+
+        try
+        {
+            if (_docWatcher is not null)
+            {
+                _docWatcher.EnableRaisingEvents = false;
+                _docWatcher.Dispose();
+            }
+        }
+        catch
+        {
+            // ignore
+        }
+        _docWatcher = null;
+        _watchedFolder = null;
     }
 
     public void Dispose() => Stop();
