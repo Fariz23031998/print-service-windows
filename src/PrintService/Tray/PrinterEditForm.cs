@@ -8,6 +8,7 @@ public sealed class PrinterEditForm : Form
     private readonly TextBox _name = new();
     private readonly ComboBox _kind = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly ComboBox _windowsPrinter = new() { DropDownStyle = ComboBoxStyle.DropDown };
+    private readonly ComboBox _dpi = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly CheckBox _enabled = new() { Text = "Enabled", Checked = true };
 
     public NamedPrinter Result { get; }
@@ -17,7 +18,7 @@ public sealed class PrinterEditForm : Form
         Result = current.Clone();
         Text = string.IsNullOrWhiteSpace(current.Name) ? "Add printer" : "Edit printer";
         StartPosition = FormStartPosition.CenterParent;
-        Size = new Size(440, 260);
+        Size = new Size(440, 295);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
@@ -36,6 +37,7 @@ public sealed class PrinterEditForm : Form
         AddRow(layout, "Name", _name);
         AddRow(layout, "Type", _kind);
         AddRow(layout, "Windows printer", _windowsPrinter);
+        AddRow(layout, "DPI", _dpi);
         layout.Controls.Add(new Label { Text = "", AutoSize = true });
         layout.Controls.Add(_enabled);
 
@@ -71,9 +73,20 @@ public sealed class PrinterEditForm : Form
         printers.AddRange(WindowsPrinter.InstalledNames());
         _windowsPrinter.Items.AddRange(printers.Cast<object>().ToArray());
 
+        _dpi.Items.Add(new DpiItem(0, "Auto"));
+        foreach (var preset in new[] { 203, 300, 600 })
+        {
+            _dpi.Items.Add(new DpiItem(preset, $"{preset} DPI"));
+        }
+        if (current.Dpi > 0 && current.Dpi is not (203 or 300 or 600))
+        {
+            _dpi.Items.Add(new DpiItem(current.Dpi, $"{current.Dpi} DPI"));
+        }
+
         _name.Text = current.Name;
         SelectKind(current.Kind);
         _windowsPrinter.Text = current.WindowsPrinter;
+        SelectDpi(current.Dpi);
         _enabled.Checked = current.Enabled;
     }
 
@@ -109,6 +122,7 @@ public sealed class PrinterEditForm : Form
         Result.Name = name;
         Result.Kind = kind;
         Result.WindowsPrinter = windows;
+        Result.Dpi = (_dpi.SelectedItem as DpiItem)?.Value ?? 0;
         Result.Enabled = _enabled.Checked;
         if (string.IsNullOrWhiteSpace(Result.Id))
         {
@@ -131,6 +145,20 @@ public sealed class PrinterEditForm : Form
         _kind.SelectedIndex = 0;
     }
 
+    private void SelectDpi(int dpi)
+    {
+        var target = dpi > 0 ? dpi : 0;
+        for (var i = 0; i < _dpi.Items.Count; i++)
+        {
+            if (_dpi.Items[i] is DpiItem item && item.Value == target)
+            {
+                _dpi.SelectedIndex = i;
+                return;
+            }
+        }
+        _dpi.SelectedIndex = 0;
+    }
+
     private static void AddRow(TableLayoutPanel layout, string label, Control control)
     {
         control.Dock = DockStyle.Fill;
@@ -141,6 +169,12 @@ public sealed class PrinterEditForm : Form
     private sealed class KindItem(string value, string title)
     {
         public string Value { get; } = value;
+        public override string ToString() => title;
+    }
+
+    private sealed class DpiItem(int value, string title)
+    {
+        public int Value { get; } = value;
         public override string ToString() => title;
     }
 }

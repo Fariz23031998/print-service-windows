@@ -72,10 +72,11 @@ public sealed class SettingsForm : Form
         AddRow(layout, "Station name", _stationName);
         AddRow(layout, "Location ID", _locationId);
 
-        _printerList.Columns.Add("Name", 160);
-        _printerList.Columns.Add("Type", 80);
-        _printerList.Columns.Add("Windows printer", 180);
-        _printerList.Columns.Add("Enabled", 70);
+        _printerList.Columns.Add("Name", 145);
+        _printerList.Columns.Add("Type", 75);
+        _printerList.Columns.Add("Windows printer", 165);
+        _printerList.Columns.Add("DPI", 55);
+        _printerList.Columns.Add("Enabled", 60);
         _printerList.DoubleClick += (_, _) => EditSelected();
 
         var printerButtons = new FlowLayoutPanel
@@ -223,6 +224,7 @@ public sealed class SettingsForm : Form
             };
             item.SubItems.Add(NamedPrinter.KindTitle(printer.Kind));
             item.SubItems.Add(printer.WindowsPrinter);
+            item.SubItems.Add(printer.Dpi > 0 ? printer.Dpi.ToString() : "Auto");
             item.SubItems.Add(printer.Enabled ? "Yes" : "No");
             if (!printer.Enabled) item.ForeColor = SystemColors.GrayText;
             _printerList.Items.Add(item);

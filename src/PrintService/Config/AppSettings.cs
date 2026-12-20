@@ -10,6 +10,7 @@ public sealed class NamedPrinter
     public string Name { get; set; } = "";
     public string Kind { get; set; } = "label";
     public string WindowsPrinter { get; set; } = "";
+    public int Dpi { get; set; }
     public bool Enabled { get; set; } = true;
 
     public NamedPrinter Clone() => new()
@@ -18,6 +19,7 @@ public sealed class NamedPrinter
         Name = Name,
         Kind = Kind,
         WindowsPrinter = WindowsPrinter,
+        Dpi = Dpi,
         Enabled = Enabled,
     };
 

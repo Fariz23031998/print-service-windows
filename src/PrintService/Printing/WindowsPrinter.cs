@@ -7,11 +7,70 @@ namespace PrintService.Printing;
 
 public static class WindowsPrinter
 {
+    public static int GetDpi(string? printerName, int overrideDpi, string? kind = null)
+    {
+        var isInvoice = NamedPrinter.NormalizeKind(kind) == "invoice";
+        if (overrideDpi > 0)
+        {
+            AppLog.Info($"Resolved DPI={overrideDpi} (printer override) for '{printerName ?? "(preview)"}'");
+            return overrideDpi;
+        }
+
+        var dpi = 0;
+        var source = "default";
+        if (!string.IsNullOrWhiteSpace(printerName))
+        {
+            try
+            {
+                var settings = new PrinterSettings { PrinterName = printerName };
+                if (settings.IsValid)
+                {
+                    var resX = settings.DefaultPageSettings.PrinterResolution.X;
+                    if (resX > 0)
+                    {
+                        dpi = resX;
+                        source = "driver";
+                    }
+                    else
+                    {
+                        using var measurement = settings.CreateMeasurementGraphics();
+                        var deviceDpi = (int)Math.Round(measurement.DpiX);
+                        if (deviceDpi > 0)
+                        {
+                            dpi = deviceDpi;
+                            source = "driver";
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn($"Could not query DPI for '{printerName}': {ex.Message}");
+            }
+        }
+
+        if (dpi <= 0)
+        {
+            dpi = isInvoice ? 300 : 203;
+            source = "default";
+        }
+
+        if (isInvoice && dpi > 300)
+        {
+            dpi = 300;
+            source += ", invoice cap";
+        }
+
+        AppLog.Info($"Resolved DPI={dpi} ({source}) for '{printerName ?? "(preview)"}'");
+        return dpi;
+    }
+
     public static void PrintImage(
         string printerName,
         Image image,
         PaperSizeMm paper,
         int copies,
+        int dpi,
         bool useTemplatePaperSettings = false)
     {
         if (string.IsNullOrWhiteSpace(printerName))
@@ -25,7 +84,11 @@ public static class WindowsPrinter
         }
 
         copies = Math.Max(1, copies);
-        using var bitmap = new Bitmap(image);
+        var effectiveDpi = dpi > 0 ? dpi : 203;
+        using var bitmap = image is Bitmap srcBitmap
+            ? srcBitmap.Clone(new Rectangle(0, 0, srcBitmap.Width, srcBitmap.Height), srcBitmap.PixelFormat)
+            : new Bitmap(image);
+        bitmap.SetResolution(effectiveDpi, effectiveDpi);
         using var document = new PrintDocument();
         document.PrinterSettings.PrinterName = printerName;
         document.PrinterSettings.Copies = (short)Math.Min(copies, 99);
@@ -51,15 +114,24 @@ public static class WindowsPrinter
         AppLog.Info(
             $"Printing {paper.WidthMm:0.#}×{paper.HeightMm:0.#} mm " +
             $"({(landscape ? "landscape" : "portrait")}) on {paperSize.PaperName} " +
-            $"({bitmap.Width}×{bitmap.Height} px)" +
+            $"({bitmap.Width}×{bitmap.Height} px @ {effectiveDpi} DPI, {bitmap.PixelFormat})" +
             (useTemplatePaperSettings ? " [template paper]" : ""));
         document.PrintPage += (_, e) =>
         {
             var graphics = e.Graphics!;
-            graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            graphics.InterpolationMode = InterpolationMode.NearestNeighbor;
+            graphics.PixelOffsetMode = PixelOffsetMode.Half;
+            graphics.SmoothingMode = SmoothingMode.None;
+
+            if (graphics.DpiX > 0 && graphics.DpiY > 0
+                && Math.Abs(graphics.DpiX - effectiveDpi) <= 2f
+                && Math.Abs(graphics.DpiY - effectiveDpi) <= 2f)
+            {
+                bitmap.SetResolution(graphics.DpiX, graphics.DpiY);
+            }
+
             // GDI origin is already the printable corner (after HardMargin). Drawing the
-            // bitmap into MarginBounds keeps the full label visible. Translating by
+            // bitmap at MarginBounds.Location keeps the full label visible. Translating by
             // -HardMarginX pushes content off the left of Xprinter XP-360B/365B stock
             // and clips name/price/barcode.
             var dest = e.MarginBounds;
@@ -67,10 +139,25 @@ public static class WindowsPrinter
             {
                 dest = e.PageBounds;
             }
+
+            var naturalWidth = bitmap.Width * 100f / bitmap.HorizontalResolution;
+            var naturalHeight = bitmap.Height * 100f / bitmap.VerticalResolution;
             AppLog.Info(
                 $"PageBounds={Rect(e.PageBounds)} MarginBounds={Rect(e.MarginBounds)} " +
+                $"NaturalSize={naturalWidth:0.#}x{naturalHeight:0.#} DeviceDpi={graphics.DpiX:0.#}x{graphics.DpiY:0.#} " +
                 $"HardMargin={e.PageSettings.HardMarginX:0.#},{e.PageSettings.HardMarginY:0.#}");
-            graphics.DrawImage(bitmap, dest);
+
+            if (naturalWidth > dest.Width * 1.02f || naturalHeight > dest.Height * 1.02f)
+            {
+                AppLog.Warn(
+                    $"Bitmap natural size ({naturalWidth:0.#}x{naturalHeight:0.#}) exceeds MarginBounds " +
+                    $"({dest.Width}x{dest.Height}) by >2%; fitting to bounds.");
+                graphics.DrawImage(bitmap, dest);
+            }
+            else
+            {
+                graphics.DrawImage(bitmap, dest.X, dest.Y);
+            }
             e.HasMorePages = false;
         };
         document.Print();

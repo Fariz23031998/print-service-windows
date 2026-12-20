@@ -4,14 +4,29 @@ Independent print agent for Windows. It sits in the notification area, connects 
 
 It does not know about your ERP, tasks, or serials. The server sends templates + a free-form `data` object. See [PROTOCOL.md](PROTOCOL.md).
 
+**End users:** [User Guide](docs/USER_GUIDE.md) · **Installer build:** [docs/INSTALLER.md](docs/INSTALLER.md)
+
 ## Requirements
 
 - Windows 10/11
-- .NET 8 runtime (SDK if you build from source)
+- .NET 8 runtime (SDK if you build from source; **not** required for the official self-contained installer)
 - Named printers installed for the current Windows user
 - Chromium (downloaded automatically on first print via Playwright)
 
-## Run
+## Install (Windows 10/11)
+
+1. Build the setup EXE (or get it from your release folder):
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\scripts\build-installer.ps1
+   ```
+
+2. Run `dist\PrintService-Setup-1.0.0.exe`.
+3. Open **Settings** from the tray icon and enter server URL, token, and named printers.
+
+Details: [docs/USER_GUIDE.md](docs/USER_GUIDE.md).
+
+## Run (development)
 
 ```bat
 dotnet run --project src/PrintService
@@ -56,9 +71,17 @@ Open **Settings** and add printers. Each one has:
 | Name | Logical name used by the backend / admin UI |
 | Type | `label` (58×40 mm), `receipt` (80 mm), or `invoice` (A4) |
 | Windows printer | Installed printer for the current Windows user |
+| DPI | `Auto` (queries the Windows driver; defaults to 203 for labels/receipts, 300 for invoices) or a fixed `203` / `300` / `600` override |
 | Enabled | Disabled printers are reported but cannot be used |
 
 Admin clients print by this name. A station can have several printers of the same type.
+
+### Sharp thermal output (labels & receipts)
+
+Labels and receipts are rendered at the target printer's exact DPI, thresholded to pure 1-bit black/white, and drawn 1:1 with no interpolation. For best results in HTML templates:
+
+- Use solid `#000` black text and borders (avoid grey shades).
+- Keep QR/barcode images sharp with `image-rendering: pixelated` and integer module sizes where possible.
 
 ## Start with Windows
 
@@ -69,3 +92,11 @@ Enabled by default. On first launch the app writes itself to the current user's 
 ```bat
 dotnet build PrintService.sln
 ```
+
+Windows installer (self-contained x64 + Inno Setup):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\build-installer.ps1
+```
+
+See [docs/INSTALLER.md](docs/INSTALLER.md).

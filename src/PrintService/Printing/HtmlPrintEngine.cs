@@ -11,20 +11,22 @@ public sealed class HtmlPrintEngine : IAsyncDisposable
     private IBrowser? _browser;
     private bool _browsersInstalled;
 
-    public async Task<byte[]> RenderPngAsync(string html, PaperSizeMm paper, CancellationToken cancellationToken)
+    public async Task<byte[]> RenderPngAsync(string html, PaperSizeMm paper, int dpi, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken);
         try
         {
             await EnsureBrowserAsync();
-            // CSS millimetres are 96 DPI. The viewport must use that same scale so a
-            // 58×30mm template fills the bitmap instead of sitting in the corner.
+            // CSS millimetres are 96 DPI. Keep the viewport in CSS px and scale via
+            // DeviceScaleFactor = dpi / 96 so the output matches the printer's exact dot count.
+            var effectiveDpi = dpi > 0 ? dpi : 203;
             var widthPx = CssPx(paper.WidthMm);
             var heightPx = CssPx(paper.HeightMm);
+            var scaleFactor = (float)Math.Max(0.5, effectiveDpi / 96.0);
             await using var context = await _browser!.NewContextAsync(new BrowserNewContextOptions
             {
                 ViewportSize = new ViewportSize { Width = widthPx, Height = heightPx },
-                DeviceScaleFactor = 2,
+                DeviceScaleFactor = scaleFactor,
             });
             var page = await context.NewPageAsync();
             try
@@ -34,6 +36,10 @@ public sealed class HtmlPrintEngine : IAsyncDisposable
                 await page.EvaluateAsync(
                     """
                     () => {
+                      const style = document.createElement("style");
+                      style.textContent = "img, canvas, svg image { image-rendering: pixelated !important; }";
+                      (document.head || document.documentElement).appendChild(style);
+
                       const root = document.documentElement;
                       const body = document.body;
                       root.style.margin = "0";

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Drawing.Imaging;
 using System.Text.Json;
 using PrintService.Config;
 using PrintService.Gateway;
@@ -84,16 +85,35 @@ public sealed class PrintJobProcessor : IAsyncDisposable
             if (paper.WidthMm <= 0) paper.WidthMm = DefaultWidth(job.Kind);
             if (paper.HeightMm <= 0) paper.HeightMm = DefaultHeight(job.Kind);
 
+            var settings = _settings.Current;
+            NamedPrinter? printer = null;
+            int dpi;
+            if (!settings.PreviewOnly)
+            {
+                printer = settings.ResolveForJob(job.PrinterName, job.Kind);
+                dpi = WindowsPrinter.GetDpi(printer.WindowsPrinter, printer.Dpi, job.Kind);
+            }
+            else
+            {
+                var overrideDpi = FindPreviewDpiOverride(settings, job.PrinterName);
+                dpi = overrideDpi > 0 ? overrideDpi : 203;
+                AppLog.Info($"Resolved DPI={dpi} ({(overrideDpi > 0 ? "printer override" : "preview default")})");
+            }
+
             var data = job.Data.ValueKind == JsonValueKind.Undefined
                 ? JsonDocument.Parse("{}").RootElement
                 : job.Data;
             var html = TemplateRenderer.ResolveHtml(job.Html, template.Html, data);
-            var png = await _engine.RenderPngAsync(html, paper, cancellationToken);
+            var png = await _engine.RenderPngAsync(html, paper, dpi, cancellationToken);
             using var stream = new MemoryStream(png);
             using var loaded = Image.FromStream(stream);
-            using var image = new Bitmap(loaded);
+            using var rendered = new Bitmap(loaded);
+            rendered.SetResolution(dpi, dpi);
 
-            var settings = _settings.Current;
+            var useMonochrome = NamedPrinter.NormalizeKind(job.Kind) is "label" or "receipt";
+            using var mono = useMonochrome ? MonochromeConverter.ToMonochrome(rendered) : null;
+            var image = mono ?? rendered;
+
             if (settings.PreviewOnly || !string.IsNullOrWhiteSpace(settings.PreviewFolder))
             {
                 var folder = string.IsNullOrWhiteSpace(settings.PreviewFolder)
@@ -101,19 +121,19 @@ public sealed class PrintJobProcessor : IAsyncDisposable
                     : settings.PreviewFolder;
                 Directory.CreateDirectory(folder);
                 var path = Path.Combine(folder, $"{job.Kind}-{job.Id}.png");
-                image.Save(path);
+                image.Save(path, ImageFormat.Png);
                 AppLog.Info($"Preview saved: {path}");
             }
 
             if (!settings.PreviewOnly)
             {
-                var printer = settings.ResolveForJob(job.PrinterName, job.Kind);
                 var copies = job.Copies < 1 ? 1 : job.Copies;
                 await RunOnUiAsync(() => WindowsPrinter.PrintImage(
-                    printer.WindowsPrinter,
+                    printer!.WindowsPrinter,
                     image,
                     paper,
                     copies,
+                    dpi,
                     settings.UseTemplatePaperSettings));
             }
 
@@ -145,6 +165,15 @@ public sealed class PrintJobProcessor : IAsyncDisposable
             }
         }, null);
         return tcs.Task;
+    }
+
+    private static int FindPreviewDpiOverride(AppSettings settings, string? printerName)
+    {
+        if (string.IsNullOrWhiteSpace(printerName)) return 0;
+        var name = printerName.Trim();
+        var printer = settings.Printers.FirstOrDefault(item =>
+            string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase));
+        return printer?.Dpi ?? 0;
     }
 
     private static double DefaultWidth(string kind) => kind.ToLowerInvariant() switch
