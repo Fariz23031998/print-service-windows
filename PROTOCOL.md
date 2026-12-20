@@ -16,12 +16,15 @@ JSON text frames, camelCase field names.
   "stationId": "unique-station-id",
   "stationName": "Warehouse PC",
   "locationId": "optional-routing-key",
+  "agentVersion": "1.1.0",
   "engine": "html",
   "printers": [
     { "name": "Warehouse labels", "kind": "label", "enabled": true }
   ]
 }
 ```
+
+`agentVersion` is the installed Print Service version (SemVer `MAJOR.MINOR.PATCH`), sent in both `auth` and `printers`. Agents older than 1.1.0 omit it; treat a missing value as "unknown / pre-1.1.0". Servers can use it to show station versions or to avoid sending features an old agent does not support.
 
 When BarTender label integration is enabled on the station, `auth` and `printers` also report `engine: "bartender"` and a `bartender` block listing the SDK version and local `.btw` documents with their named data sources:
 
@@ -57,6 +60,7 @@ Sent when the printer list, label engine, or local `.btw` document set changes w
 ```json
 {
   "type": "printers",
+  "agentVersion": "1.1.0",
   "engine": "html",
   "printers": [
     { "name": "Warehouse labels", "kind": "label", "enabled": true }

@@ -18,7 +18,7 @@ public sealed class StatusForm : Form
 
     public StatusForm()
     {
-        Text = "Print Service";
+        Text = $"Print Service {AppVersion.Display}";
         StartPosition = FormStartPosition.CenterScreen;
         Size = new Size(560, 480);
         FormBorderStyle = FormBorderStyle.Sizable;

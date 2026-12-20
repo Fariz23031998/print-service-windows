@@ -110,10 +110,12 @@ app.Map("/print-gateway/ws", async context =>
 
     station.StationId = string.IsNullOrWhiteSpace(first.StationId) ? Guid.NewGuid().ToString("N") : first.StationId;
     station.LocationId = first.LocationId;
+    station.AgentVersion = first.AgentVersion;
     station.Engine = NormalizeEngine(first.Engine);
     station.BarTender = first.BarTender;
     station.Printers = first.Printers ?? [];
     stations[station.StationId] = station;
+    Console.WriteLine($"Station {station.StationId} connected (agent {station.AgentVersion ?? "unknown"}, engine {station.Engine}).");
 
     var pending = jobs.Values
         .Where(job => job.Status == "pending" && MatchesJob(station, job))
@@ -134,6 +136,7 @@ app.Map("/print-gateway/ws", async context =>
 
             if (message.Type == "printers")
             {
+                station.AgentVersion = message.AgentVersion ?? station.AgentVersion;
                 station.Engine = NormalizeEngine(message.Engine);
                 station.BarTender = message.BarTender;
                 station.Printers = message.Printers ?? [];
@@ -254,6 +257,7 @@ sealed class Station
 {
     public string StationId { get; set; } = "";
     public string? LocationId { get; set; }
+    public string? AgentVersion { get; set; }
     public string Engine { get; set; } = "html";
     public JsonElement? BarTender { get; set; }
     public List<StationPrinter> Printers { get; set; } = [];
@@ -305,6 +309,7 @@ sealed class Envelope
     public string? StationId { get; set; }
     public string? StationName { get; set; }
     public string? LocationId { get; set; }
+    public string? AgentVersion { get; set; }
     public string? Engine { get; set; }
     public JsonElement? BarTender { get; set; }
     public string? JobId { get; set; }

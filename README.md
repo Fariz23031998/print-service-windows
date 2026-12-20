@@ -22,7 +22,7 @@ It does not know about your ERP, tasks, or serials. The server sends templates +
    powershell -ExecutionPolicy Bypass -File .\scripts\build-installer.ps1
    ```
 
-2. Run `dist\PrintService-Setup-1.0.0.exe`.
+2. Run `dist\PrintService-Setup-<version>.exe` (for example `PrintService-Setup-1.1.0.exe`).
 3. Open **Settings** from the tray icon and enter server URL, token, and named printers.
 
 Details: [docs/USER_GUIDE.md](docs/USER_GUIDE.md).

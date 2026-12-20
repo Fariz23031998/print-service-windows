@@ -68,6 +68,7 @@ public sealed class Envelope
     public string? StationId { get; set; }
     public string? StationName { get; set; }
     public string? LocationId { get; set; }
+    public string? AgentVersion { get; set; }
     public string? Engine { get; set; }
     [JsonPropertyName("bartender")]
     public BarTenderInfo? BarTender { get; set; }

@@ -16,6 +16,7 @@ public static class AppPaths
 
     public static string SettingsFile => Path.Combine(Root, "settings.json");
     public static string TemplatesFile => Path.Combine(Root, "templates.json");
+    public static string VersionFile => Path.Combine(Root, "version.json");
     public static string LogDirectory
     {
         get

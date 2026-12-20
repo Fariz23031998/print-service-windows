@@ -2,7 +2,10 @@
 ; Built by scripts\build-installer.ps1 (defines MyAppVersion / PublishDir via /D)
 
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.0"
+  #define MyAppVersion "1.1.0"
+#endif
+#ifndef MyAppNumericVersion
+  #define MyAppNumericVersion MyAppVersion
 #endif
 #ifndef PublishDir
   #define PublishDir "..\dist\publish"
@@ -15,6 +18,7 @@
 #define MyAppPublisher "Print Service"
 #define MyAppExeName "PrintService.exe"
 #define MyAppId "{{A7C8E2F1-4B5D-4E9A-9C31-8F6D2A1B0E44}"
+#define MyAppUninstallKey "Software\Microsoft\Windows\CurrentVersion\Uninstall\{A7C8E2F1-4B5D-4E9A-9C31-8F6D2A1B0E44}_is1"
 
 [Setup]
 AppId={#MyAppId}
@@ -36,7 +40,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName}
-VersionInfoVersion={#MyAppVersion}
+VersionInfoVersion={#MyAppNumericVersion}
 VersionInfoProductName={#MyAppName}
 VersionInfoProductVersion={#MyAppVersion}
 SetupMutex=PrintServiceSetupMutex
@@ -75,9 +79,61 @@ Filename: "{sys}\taskkill.exe"; Parameters: "/IM {#MyAppExeName} /F"; Flags: run
 Filename: "{sys}\taskkill.exe"; Parameters: "/IM PrintService.BarTender.Host.exe /F"; Flags: runhidden; RunOnceId: "StopBarTenderHost"
 
 [Code]
+var
+  InstalledVersion: String;
+
+function GetInstalledVersion(): String;
+begin
+  if not RegQueryStringValue(HKEY_CURRENT_USER, '{#MyAppUninstallKey}', 'DisplayVersion', Result) then
+    if not RegQueryStringValue(HKEY_LOCAL_MACHINE, '{#MyAppUninstallKey}', 'DisplayVersion', Result) then
+      Result := '';
+end;
+
+{ Strips a SemVer pre-release suffix ("1.2.0-beta" -> "1.2.0") so StrToVersion can parse it. }
+function NumericPart(const Version: String): String;
+var
+  P: Integer;
+begin
+  Result := Version;
+  P := Pos('-', Result);
+  if P > 0 then
+    Result := Copy(Result, 1, P - 1);
+end;
+
 function InitializeSetup(): Boolean;
+var
+  InstalledPacked, NewPacked: Int64;
 begin
   Result := True;
+  InstalledVersion := GetInstalledVersion();
+  if InstalledVersion = '' then
+  begin
+    Log('No existing installation found; installing {#MyAppVersion}.');
+    Exit;
+  end;
+
+  Log('Installed version: ' + InstalledVersion + '; setup version: {#MyAppVersion}.');
+  if StrToVersion(NumericPart(InstalledVersion), InstalledPacked)
+    and StrToVersion(NumericPart('{#MyAppVersion}'), NewPacked)
+    and (ComparePackedVersion(NewPacked, InstalledPacked) < 0) then
+  begin
+    Result := SuppressibleMsgBox(
+      '{#MyAppName} ' + InstalledVersion + ' is already installed, which is newer than this setup ({#MyAppVersion}).'
+        + #13#10#13#10 + 'Do you want to downgrade?',
+      mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDYES) = IDYES;
+  end;
+end;
+
+procedure InitializeWizard();
+begin
+  if InstalledVersion = '' then
+    Exit;
+  if InstalledVersion = '{#MyAppVersion}' then
+    WizardForm.WelcomeLabel2.Caption := WizardForm.WelcomeLabel2.Caption + #13#10#13#10
+      + 'Version ' + InstalledVersion + ' is already installed and will be repaired.'
+  else
+    WizardForm.WelcomeLabel2.Caption := WizardForm.WelcomeLabel2.Caption + #13#10#13#10
+      + 'Installed version ' + InstalledVersion + ' will be updated to {#MyAppVersion}. Your settings are kept.';
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

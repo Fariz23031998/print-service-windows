@@ -48,26 +48,43 @@ function Find-ISCC {
     return $candidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 }
 
-function Get-ProjectVersion([string] $csproj) {
-    [xml] $xml = Get-Content -LiteralPath $csproj
+function Get-ProjectVersion([string] $propsFile) {
+    [xml] $xml = Get-Content -LiteralPath $propsFile
     $node = $xml.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ } | Select-Object -First 1
-    if (-not $node) { return "1.0.0" }
-    return [string] $node
+    if (-not $node) { throw "No <Version> found in $propsFile" }
+    return ([string] $node).Trim()
+}
+
+function Get-GitCommit([string] $repoRoot) {
+    $git = Get-Command git -ErrorAction SilentlyContinue
+    if (-not $git) { return $null }
+    $commit = & git -C $repoRoot rev-parse --short HEAD 2>$null
+    if ($LASTEXITCODE -ne 0 -or -not $commit) { return $null }
+    & git -C $repoRoot diff --quiet HEAD -- src 2>$null
+    if ($LASTEXITCODE -ne 0) { $commit = "$commit-dirty" }
+    return ([string] $commit).Trim()
 }
 
 $root = Resolve-Path (Join-Path $PSScriptRoot "..")
 $csproj = Join-Path $root "src\PrintService\PrintService.csproj"
+$versionProps = Join-Path $root "Directory.Build.props"
 $publishDir = Join-Path $root "dist\publish"
 $distDir = Join-Path $root "dist"
 $iss = Join-Path $root "installer\PrintService.iss"
 
 if (-not $Version) {
-    $Version = Get-ProjectVersion $csproj
+    $Version = Get-ProjectVersion $versionProps
 }
+if ($Version -notmatch '^(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?$') {
+    throw "Version '$Version' is not SemVer (expected MAJOR.MINOR.PATCH or MAJOR.MINOR.PATCH-suffix)."
+}
+# Windows file/installer version resources must be purely numeric.
+$numericVersion = "$($Matches[1]).$($Matches[2]).$($Matches[3]).0"
+$commit = Get-GitCommit $root
 
 $dotnet = Find-DotNet
 Write-Host "Using dotnet: $dotnet"
-Write-Host "Version: $Version"
+Write-Host "Version: $Version  Commit: $(if ($commit) { $commit } else { 'unknown' })"
 Write-Host "Runtime: $Runtime  SelfContained: $SelfContained"
 
 if (Test-Path $publishDir) {
@@ -82,10 +99,12 @@ $publishArgs = @(
     "--self-contained", ($(if ($SelfContained) { "true" } else { "false" })),
     "-o", $publishDir,
     "/p:Version=$Version",
+    "/p:FileVersion=$numericVersion",
     "/p:PublishSingleFile=false",
     "/p:DebugType=None",
     "/p:DebugSymbols=false"
 )
+if ($commit) { $publishArgs += "/p:SourceRevisionId=$commit" }
 
 Write-Host "`n=== Publishing ==="
 & $dotnet @publishArgs
@@ -140,6 +159,7 @@ then re-run this script.
 
         & $iscc `
             "/DMyAppVersion=$Version" `
+            "/DMyAppNumericVersion=$numericVersion" `
             "/DPublishDir=$publishDir" `
             "/DOutputDir=$distDir" `
             $iss

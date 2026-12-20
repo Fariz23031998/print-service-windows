@@ -1,0 +1,12 @@
+<Project>
+
+  <!--
+    Single source of truth for the Print Service version. Every project (tray app, BarTender host,
+    tests, sample server) stamps its assemblies with it, and scripts\build-installer.ps1 reads it to
+    name the setup EXE. Bump it here for each release (SemVer: MAJOR.MINOR.PATCH).
+  -->
+  <PropertyGroup>
+    <Version>1.1.0</Version>
+  </PropertyGroup>
+
+</Project>

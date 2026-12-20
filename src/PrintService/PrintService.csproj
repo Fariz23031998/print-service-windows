@@ -9,7 +9,6 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <RootNamespace>PrintService</RootNamespace>
     <AssemblyName>PrintService</AssemblyName>
-    <Version>1.0.0</Version>
     <Product>Print Service</Product>
     <Description>Independent Windows tray print agent</Description>
     <Company>Print Service</Company>

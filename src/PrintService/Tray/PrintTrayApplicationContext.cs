@@ -23,6 +23,7 @@ public sealed class PrintTrayApplicationContext : ApplicationContext
 
     public PrintTrayApplicationContext()
     {
+        AppVersion.RecordLaunch();
         _settings.Load();
         _templates.LoadFromDisk();
         _gateway = new PrintGatewayClient(_settings, _barTender);
@@ -36,7 +37,7 @@ public sealed class PrintTrayApplicationContext : ApplicationContext
         {
             Icon = _offlineIcon,
             Visible = true,
-            Text = "Print Service — Offline",
+            Text = TrayText("Offline"),
             ContextMenuStrip = BuildMenu(),
         };
         _icon.DoubleClick += (_, _) => ShowStatus();
@@ -44,7 +45,7 @@ public sealed class PrintTrayApplicationContext : ApplicationContext
         _gateway.StatusChanged += (status, text) => Ui(() =>
         {
             _statusItem.Text = text;
-            _icon.Text = $"Print Service — {text}";
+            _icon.Text = TrayText(text);
             _icon.Icon = status == GatewayStatus.Connected ? _connectedIcon : _offlineIcon;
             RefreshStatusWindow();
         });
@@ -67,7 +68,7 @@ public sealed class PrintTrayApplicationContext : ApplicationContext
         RefreshStatusWindow();
         _processor.Start();
         _gateway.Start();
-        AppLog.Info("Print Service started.");
+        AppLog.Info($"Print Service {AppVersion.Display} started.");
     }
 
     private void EnqueueJob(PrintJob job)
@@ -122,6 +123,7 @@ public sealed class PrintTrayApplicationContext : ApplicationContext
             });
         });
         menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(new ToolStripMenuItem($"Version {AppVersion.Display}") { Enabled = false });
         menu.Items.Add("Exit", null, (_, _) => ExitThread());
         return menu;
     }
@@ -200,6 +202,13 @@ public sealed class PrintTrayApplicationContext : ApplicationContext
     }
 
     private static string OrDash(string value) => string.IsNullOrWhiteSpace(value) ? "—" : value;
+
+    // NotifyIcon.Text throws above 127 characters.
+    private static string TrayText(string status)
+    {
+        var text = $"Print Service {AppVersion.Version} — {status}";
+        return text.Length <= 127 ? text : text[..127];
+    }
 }
 
 internal static class TrayIcons

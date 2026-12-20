@@ -83,6 +83,7 @@ public sealed class PrintGatewayClient : IDisposable
         await SendAsync(new Envelope
         {
             Type = "printers",
+            AgentVersion = AppVersion.Version,
             Engine = engine,
             BarTender = barTender,
             Printers = settings.ProtocolPrinters(),
@@ -286,6 +287,7 @@ public sealed class PrintGatewayClient : IDisposable
             StationId = settings.StationId,
             StationName = settings.StationName,
             LocationId = string.IsNullOrWhiteSpace(settings.LocationId) ? null : settings.LocationId,
+            AgentVersion = AppVersion.Version,
             Engine = engine,
             BarTender = barTender,
             Printers = settings.ProtocolPrinters(),

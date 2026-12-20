@@ -22,10 +22,23 @@ This will:
 3. Write the setup EXE to `dist\`
 4. Also create a portable zip: `dist\PrintService-portable-<version>.zip`
 
+## Versioning
+
+The version lives in one place: `<Version>` in `Directory.Build.props` at the repository root. Bump it there for each release (SemVer `MAJOR.MINOR.PATCH`). The build script stamps it, together with the short git commit, into every assembly, the setup EXE name, and the Apps & features entry.
+
+At runtime the agent:
+
+- Shows the version in the tray tooltip, the tray menu, and the status window title (for example `1.1.0 (6a058ea)`)
+- Logs the version on each start, and logs `Updated from X to Y` / `Downgraded from X to Y` after an install changes it
+- Keeps version history in `%AppData%\PrintService\version.json`
+- Reports `agentVersion` to the server in `auth` and `printers` messages (see [PROTOCOL.md](../PROTOCOL.md))
+
+Setup detects an existing installation: it shows the installed and new version on the welcome page and asks for confirmation before downgrading (silent installs proceed).
+
 ### Options
 
 ```powershell
-# Custom version (overrides csproj Version)
+# Custom version (overrides Directory.Build.props)
 .\scripts\build-installer.ps1 -Version 1.2.0
 
 # Framework-dependent publish (smaller; requires .NET 8 Desktop Runtime on target PCs)
