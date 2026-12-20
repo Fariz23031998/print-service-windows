@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Drawing.Drawing2D;
 using System.Drawing.Printing;
 using PrintService.Config;
@@ -7,6 +8,16 @@ namespace PrintService.Printing;
 
 public static class WindowsPrinter
 {
+    // Driver queries cost tens of milliseconds per job; settings changes call ClearCache().
+    private static readonly ConcurrentDictionary<string, int> DriverDpiCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<(string, int, int), PaperSize> PaperCache = new();
+
+    public static void ClearCache()
+    {
+        DriverDpiCache.Clear();
+        PaperCache.Clear();
+    }
+
     public static int GetDpi(string? printerName, int overrideDpi, string? kind = null)
     {
         var isInvoice = NamedPrinter.NormalizeKind(kind) == "invoice";
@@ -17,37 +28,12 @@ public static class WindowsPrinter
         }
 
         var dpi = 0;
-        var source = "default";
-        if (!string.IsNullOrWhiteSpace(printerName))
+        if (!string.IsNullOrWhiteSpace(printerName) && !DriverDpiCache.TryGetValue(printerName, out dpi))
         {
-            try
-            {
-                var settings = new PrinterSettings { PrinterName = printerName };
-                if (settings.IsValid)
-                {
-                    var resX = settings.DefaultPageSettings.PrinterResolution.X;
-                    if (resX > 0)
-                    {
-                        dpi = resX;
-                        source = "driver";
-                    }
-                    else
-                    {
-                        using var measurement = settings.CreateMeasurementGraphics();
-                        var deviceDpi = (int)Math.Round(measurement.DpiX);
-                        if (deviceDpi > 0)
-                        {
-                            dpi = deviceDpi;
-                            source = "driver";
-                        }
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                AppLog.Warn($"Could not query DPI for '{printerName}': {ex.Message}");
-            }
+            dpi = QueryDriverDpi(printerName);
+            if (dpi > 0) DriverDpiCache[printerName] = dpi;
         }
+        var source = dpi > 0 ? "driver" : "default";
 
         if (dpi <= 0)
         {
@@ -65,6 +51,24 @@ public static class WindowsPrinter
         return dpi;
     }
 
+    private static int QueryDriverDpi(string printerName)
+    {
+        try
+        {
+            var settings = new PrinterSettings { PrinterName = printerName };
+            if (!settings.IsValid) return 0;
+            var resX = settings.DefaultPageSettings.PrinterResolution.X;
+            if (resX > 0) return resX;
+            using var measurement = settings.CreateMeasurementGraphics();
+            return Math.Max(0, (int)Math.Round(measurement.DpiX));
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"Could not query DPI for '{printerName}': {ex.Message}");
+            return 0;
+        }
+    }
+
     public static void PrintImage(
         string printerName,
         Image image,
@@ -78,7 +82,9 @@ public static class WindowsPrinter
             throw new InvalidOperationException("No Windows printer is assigned.");
         }
 
-        if (!PrinterSettings.InstalledPrinters.Cast<string>().Contains(printerName, StringComparer.OrdinalIgnoreCase))
+        using var document = new PrintDocument();
+        document.PrinterSettings.PrinterName = printerName;
+        if (!document.PrinterSettings.IsValid)
         {
             throw new InvalidOperationException($"Printer '{printerName}' is not installed.");
         }
@@ -89,13 +95,13 @@ public static class WindowsPrinter
             ? srcBitmap.Clone(new Rectangle(0, 0, srcBitmap.Width, srcBitmap.Height), srcBitmap.PixelFormat)
             : new Bitmap(image);
         bitmap.SetResolution(effectiveDpi, effectiveDpi);
-        using var document = new PrintDocument();
-        document.PrinterSettings.PrinterName = printerName;
         document.PrinterSettings.Copies = (short)Math.Min(copies, 99);
         document.DocumentName = "PrintService";
         var paperSize = useTemplatePaperSettings
             ? CustomPaper(paper)
-            : ResolvePaper(document.PrinterSettings, paper);
+            : PaperCache.GetOrAdd(
+                (printerName, MmToHundredths(paper.WidthMm), MmToHundredths(paper.HeightMm)),
+                _ => ResolvePaper(document.PrinterSettings, paper));
         var landscape = useTemplatePaperSettings && IsLandscape(paper);
         var margins = new Margins(0, 0, 0, 0);
         document.DefaultPageSettings.Margins = margins;

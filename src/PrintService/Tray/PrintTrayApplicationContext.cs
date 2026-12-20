@@ -127,6 +127,7 @@ public sealed class PrintTrayApplicationContext : ApplicationContext
             || !string.Equals(previous.StationName, next.StationName, StringComparison.Ordinal)
             || !string.Equals(previous.LocationId, next.LocationId, StringComparison.Ordinal);
         _settings.Save(next);
+        WindowsPrinter.ClearCache();
         AppLog.Info("Settings saved.");
         if (reconnect || _gateway.Status != GatewayStatus.Connected)
         {

@@ -1,26 +1,60 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace PrintService.Rendering;
 
-public static class TemplateRenderer
+public static partial class TemplateRenderer
 {
+    private const string DefaultDatePattern = "DD.MM.YYYY";
+
     public static string Render(string html, JsonElement data)
     {
-        var model = ToObject(data) as Dictionary<string, object?> ?? new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
-        InjectQr(model);
-        return RenderBlock(html, model);
+        var model = ToModel(data);
+        var source = NormalizeStashes(html);
+        InjectCodes(model, source);
+        return RenderBlock(source, model);
     }
 
     public static string ResolveHtml(string? renderedHtml, string templateHtml, JsonElement data)
     {
         if (!string.IsNullOrWhiteSpace(renderedHtml))
         {
-            return renderedHtml;
+            return InjectCodePlaceholders(renderedHtml, data);
         }
 
         return Render(templateHtml, data);
     }
+
+    /// <summary>Fill only {{ barcode_src }} / {{ qr_src }} left in caller-rendered markup.</summary>
+    private static string InjectCodePlaceholders(string html, JsonElement data)
+    {
+        if (!html.Contains("barcode_src", StringComparison.Ordinal) &&
+            !html.Contains("qr_src", StringComparison.Ordinal))
+        {
+            return html;
+        }
+
+        Dictionary<string, object?>? model = null;
+        return CodePlaceholderRegex().Replace(html, match =>
+        {
+            model ??= ToModel(data);
+            var key = match.Groups[1].Value.ToLowerInvariant();
+            InjectCodes(model, key);
+            return Escape(FirstString(model, key) ?? "");
+        });
+    }
+
+    private static Dictionary<string, object?> ToModel(JsonElement data)
+        => ToObject(data) as Dictionary<string, object?>
+            ?? new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+
+    // Triple-stash and {{& }} would insert product text as raw HTML; force escaped output.
+    private static string NormalizeStashes(string html)
+        => html.Replace("{{{", "{{", StringComparison.Ordinal)
+            .Replace("}}}", "}}", StringComparison.Ordinal)
+            .Replace("{{&", "{{", StringComparison.Ordinal);
 
     private static string RenderBlock(string html, Dictionary<string, object?> model)
     {
@@ -84,10 +118,235 @@ public static class TemplateRenderer
                 continue;
             }
 
-            output.Append(Format(Resolve(model, expr)));
+            output.Append(Evaluate(expr, model));
         }
 
         return output.ToString();
+    }
+
+    private static string Evaluate(string expr, Dictionary<string, object?> model)
+    {
+        if (expr.Length == 0 || expr[0] is '!' or '#' or '/' or '>' or '^')
+        {
+            return "";
+        }
+
+        var tokens = Tokenize(expr);
+        if (tokens.Count == 0) return "";
+        if (tokens.Count == 1 && !tokens[0].Quoted)
+        {
+            return Escape(Format(Resolve(model, tokens[0].Text)));
+        }
+
+        var args = tokens.Skip(1).Select(token => ArgValue(token, model)).ToList();
+        var result = tokens[0].Text switch
+        {
+            "formatNumber" => FormatNumber(args.ElementAtOrDefault(0)),
+            "numberPart" => NumberPart(args.ElementAtOrDefault(0), args.ElementAtOrDefault(1), args.Count > 2, args.ElementAtOrDefault(2)),
+            "formatDate" => FormatDate(args.ElementAtOrDefault(0), args.Count > 1 ? args[1] : null),
+            // Logos are expanded server-side before templates are cached; drop leftovers.
+            _ => "",
+        };
+        return Escape(result);
+    }
+
+    private readonly record struct Token(string Text, bool Quoted);
+
+    private static List<Token> Tokenize(string expr)
+    {
+        var tokens = new List<Token>();
+        foreach (Match match in TokenRegex().Matches(expr))
+        {
+            if (match.Groups[1].Success) tokens.Add(new Token(match.Groups[1].Value, true));
+            else if (match.Groups[2].Success) tokens.Add(new Token(match.Groups[2].Value, true));
+            else tokens.Add(new Token(match.Groups[3].Value, false));
+        }
+        return tokens;
+    }
+
+    private static object? ArgValue(Token token, Dictionary<string, object?> model)
+    {
+        if (token.Quoted) return token.Text;
+        if (double.TryParse(token.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number))
+        {
+            return number;
+        }
+        return token.Text switch
+        {
+            "true" => true,
+            "false" => false,
+            "null" or "undefined" => null,
+            _ => Resolve(model, token.Text),
+        };
+    }
+
+    internal static string FormatNumber(object? value)
+    {
+        var amount = ToFiniteNumber(value);
+        if (amount is null) return "";
+        var rounded = Math.Floor(amount.Value * 100 + 0.5) / 100;
+        var absFixed = Math.Abs(rounded).ToString("F2", CultureInfo.InvariantCulture);
+        var dot = absFixed.IndexOf('.');
+        var intPart = absFixed[..dot];
+        var decPart = absFixed[(dot + 1)..];
+        var grouped = new StringBuilder();
+        for (var i = 0; i < intPart.Length; i++)
+        {
+            if (i > 0 && (intPart.Length - i) % 3 == 0) grouped.Append(' ');
+            grouped.Append(intPart[i]);
+        }
+        var sign = rounded < 0 ? "-" : "";
+        return decPart == "00" ? $"{sign}{grouped}" : $"{sign}{grouped}.{decPart}";
+    }
+
+    internal static string NumberPart(object? value, object? start, bool hasEnd, object? end)
+    {
+        var amount = ToFiniteNumber(value);
+        if (amount is null) return "";
+        var digits = Math.Truncate(Math.Abs(amount.Value)).ToString("0", CultureInfo.InvariantCulture);
+        var startIndex = ToIndex(start);
+        if (startIndex is null) return "";
+        if (!hasEnd) return Slice(digits, startIndex.Value, digits.Length);
+        var endIndex = ToIndex(end);
+        return endIndex is null ? "" : Slice(digits, startIndex.Value, endIndex.Value);
+    }
+
+    internal static string FormatDate(object? value, object? pattern)
+    {
+        var parts = ParseLabelDate(value);
+        if (parts is null) return "";
+        var patternText = pattern is string text && !string.IsNullOrWhiteSpace(text)
+            ? text.Trim()
+            : DefaultDatePattern;
+        var (year, month, day) = parts.Value;
+        return patternText
+            .Replace("YYYY", year.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)
+            .Replace("DD", day.ToString("00", CultureInfo.InvariantCulture), StringComparison.Ordinal)
+            .Replace("MM", month.ToString("00", CultureInfo.InvariantCulture), StringComparison.Ordinal)
+            .Replace("D", day.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)
+            .Replace("M", month.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+    }
+
+    private static (int year, int month, int day)? ParseLabelDate(object? value)
+    {
+        if (value is long epochMs) return FromEpochMs(epochMs);
+        if (value is double ms) return double.IsFinite(ms) ? FromEpochMs((long)ms) : null;
+        if (value is not string raw) return null;
+
+        var trimmed = raw.Trim();
+        if (trimmed.Length == 0) return null;
+
+        var slash = SlashDateRegex().Match(trimmed);
+        if (slash.Success)
+        {
+            return Ymd(Int(slash.Groups[3]), Int(slash.Groups[1]), Int(slash.Groups[2]));
+        }
+
+        var dotted = DottedDateRegex().Match(trimmed);
+        if (dotted.Success)
+        {
+            return Ymd(Int(dotted.Groups[3]), Int(dotted.Groups[2]), Int(dotted.Groups[1]));
+        }
+
+        var iso = IsoDateRegex().Match(trimmed);
+        if (iso.Success)
+        {
+            return Ymd(Int(iso.Groups[1]), Int(iso.Groups[2]), Int(iso.Groups[3]));
+        }
+
+        return DateTime.TryParse(trimmed, CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out var parsed)
+            ? FromDateTime(parsed)
+            : null;
+
+        static int Int(Group group) => int.Parse(group.Value, CultureInfo.InvariantCulture);
+    }
+
+    private static (int, int, int) FromDateTime(DateTime value) => (value.Year, value.Month, value.Day);
+
+    private static (int, int, int)? FromEpochMs(long ms)
+    {
+        try
+        {
+            return FromDateTime(DateTimeOffset.FromUnixTimeMilliseconds(ms).LocalDateTime);
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return null;
+        }
+    }
+
+    private static (int, int, int)? Ymd(int year, int month, int day)
+    {
+        if (year < 1 || year > 9999 || month < 1 || month > 12 || day < 1) return null;
+        return day <= DateTime.DaysInMonth(year, month) ? (year, month, day) : null;
+    }
+
+    private static string Slice(string text, int start, int end)
+    {
+        var length = text.Length;
+        var from = start < 0 ? Math.Max(length + start, 0) : Math.Min(start, length);
+        var to = end < 0 ? Math.Max(length + end, 0) : Math.Min(end, length);
+        return to > from ? text[from..to] : "";
+    }
+
+    private static double? ToFiniteNumber(object? value)
+    {
+        switch (value)
+        {
+            case long l:
+                return l;
+            case double d:
+                return double.IsFinite(d) ? d : null;
+            case string s:
+                var trimmed = s.Trim();
+                if (trimmed.Length == 0) return null;
+                return double.TryParse(trimmed, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
+                    && double.IsFinite(parsed)
+                    ? parsed
+                    : null;
+            default:
+                return null;
+        }
+    }
+
+    private static int? ToIndex(object? value)
+    {
+        switch (value)
+        {
+            case long l:
+                return (int)Math.Clamp(l, int.MinValue, int.MaxValue);
+            case double d when double.IsFinite(d):
+                return (int)Math.Clamp(Math.Truncate(d), int.MinValue, int.MaxValue);
+            case string s when !string.IsNullOrWhiteSpace(s):
+                return double.TryParse(s.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
+                    && double.IsFinite(parsed)
+                    ? (int)Math.Clamp(Math.Truncate(parsed), int.MinValue, int.MaxValue)
+                    : null;
+            default:
+                return null;
+        }
+    }
+
+    internal static string Escape(string text)
+    {
+        if (text.Length == 0) return text;
+        var isImageUrl = text.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase)
+            || text.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+            || text.StartsWith("http://", StringComparison.OrdinalIgnoreCase);
+        var sb = new StringBuilder(text.Length);
+        foreach (var ch in text)
+        {
+            switch (ch)
+            {
+                case '&' when !isImageUrl: sb.Append("&amp;"); break;
+                case '<': sb.Append("&lt;"); break;
+                case '>': sb.Append("&gt;"); break;
+                case '"': sb.Append("&quot;"); break;
+                case '\'': sb.Append("&#x27;"); break;
+                default: sb.Append(ch); break;
+            }
+        }
+        return sb.ToString();
     }
 
     private static (int index, int after) FindEnd(string html, int start)
@@ -138,23 +397,39 @@ public static class TemplateRenderer
     private static string Format(object? value) => value switch
     {
         null => "",
-        JsonElement el when el.ValueKind == JsonValueKind.String => el.GetString() ?? "",
-        _ => Convert.ToString(value) ?? "",
+        string s => s,
+        bool b => b ? "true" : "false",
+        double d => d.ToString("R", CultureInfo.InvariantCulture),
+        IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
+        _ => Convert.ToString(value, CultureInfo.InvariantCulture) ?? "",
     };
 
-    private static void InjectQr(Dictionary<string, object?> model)
+    /// <summary>Generate barcode/QR data URIs only when the markup uses them and data lacks them.</summary>
+    private static void InjectCodes(Dictionary<string, object?> model, string html)
     {
-        if (model.ContainsKey("qr_src")) return;
-        var payload = FirstString(model, "qr") ?? FirstString(model, "serial") ?? FirstString(model, "code");
-        if (string.IsNullOrWhiteSpace(payload)) return;
-        model["qr_src"] = QrImage.ToPngDataUri(payload);
-        model.TryAdd("qr", payload);
+        if (html.Contains("barcode_src", StringComparison.Ordinal) && FirstString(model, "barcode_src") is null)
+        {
+            var payload = FirstString(model, "barcode") ?? FirstString(model, "code")
+                ?? FirstString(model, "sku") ?? FirstString(model, "serial");
+            if (payload is not null) model["barcode_src"] = BarcodeImage.ToPngDataUri(payload);
+        }
+
+        if (html.Contains("qr_src", StringComparison.Ordinal) && FirstString(model, "qr_src") is null)
+        {
+            var payload = FirstString(model, "qr") ?? FirstString(model, "barcode")
+                ?? FirstString(model, "serial") ?? FirstString(model, "code");
+            if (payload is not null)
+            {
+                model["qr_src"] = QrImage.ToPngDataUri(payload);
+                model.TryAdd("qr", payload);
+            }
+        }
     }
 
     private static string? FirstString(Dictionary<string, object?> model, string key)
     {
         if (!model.TryGetValue(key, out var value) || value is null) return null;
-        var text = Convert.ToString(value);
+        var text = Format(value);
         return string.IsNullOrWhiteSpace(text) ? null : text;
     }
 
@@ -170,4 +445,19 @@ public static class TemplateRenderer
         JsonValueKind.False => false,
         _ => null,
     };
+
+    [GeneratedRegex("\\{\\{\\{?&?\\s*(barcode_src|qr_src)\\s*\\}?\\}\\}", RegexOptions.IgnoreCase)]
+    private static partial Regex CodePlaceholderRegex();
+
+    [GeneratedRegex("\"([^\"]*)\"|'([^']*)'|(\\S+)")]
+    private static partial Regex TokenRegex();
+
+    [GeneratedRegex("^(\\d{1,2})/(\\d{1,2})/(\\d{4})$")]
+    private static partial Regex SlashDateRegex();
+
+    [GeneratedRegex("^(\\d{1,2})\\.(\\d{1,2})\\.(\\d{4})$")]
+    private static partial Regex DottedDateRegex();
+
+    [GeneratedRegex("^(\\d{4})-(\\d{2})-(\\d{2})")]
+    private static partial Regex IsoDateRegex();
 }

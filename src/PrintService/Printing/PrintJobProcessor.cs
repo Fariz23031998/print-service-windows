@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Drawing.Imaging;
 using System.Text.Json;
 using PrintService.Config;
@@ -34,6 +35,7 @@ public sealed class PrintJobProcessor : IAsyncDisposable
 
     public void Start()
     {
+        _ = Task.Run(() => _engine.WarmUpAsync(_cts.Token));
         _worker = Task.Run(() => LoopAsync(_cts.Token));
     }
 
@@ -78,6 +80,7 @@ public sealed class PrintJobProcessor : IAsyncDisposable
     {
         try
         {
+            var total = Stopwatch.StartNew();
             Progress?.Invoke($"Printing {job.Kind} {job.Id}...");
             var template = _templates.Find(job.TemplateId, job.Kind)
                 ?? throw new InvalidOperationException($"No template for kind '{job.Kind}'.");
@@ -103,8 +106,13 @@ public sealed class PrintJobProcessor : IAsyncDisposable
             var data = job.Data.ValueKind == JsonValueKind.Undefined
                 ? JsonDocument.Parse("{}").RootElement
                 : job.Data;
+            var step = Stopwatch.StartNew();
             var html = TemplateRenderer.ResolveHtml(job.Html, template.Html, data);
+            var templateMs = step.ElapsedMilliseconds;
+            step.Restart();
             var png = await _engine.RenderPngAsync(html, paper, dpi, cancellationToken);
+            var renderMs = step.ElapsedMilliseconds;
+            step.Restart();
             using var stream = new MemoryStream(png);
             using var loaded = Image.FromStream(stream);
             using var rendered = new Bitmap(loaded);
@@ -113,6 +121,8 @@ public sealed class PrintJobProcessor : IAsyncDisposable
             var useMonochrome = NamedPrinter.NormalizeKind(job.Kind) is "label" or "receipt";
             using var mono = useMonochrome ? MonochromeConverter.ToMonochrome(rendered) : null;
             var image = mono ?? rendered;
+            var monoMs = step.ElapsedMilliseconds;
+            step.Restart();
 
             if (settings.PreviewOnly || !string.IsNullOrWhiteSpace(settings.PreviewFolder))
             {
@@ -137,8 +147,11 @@ public sealed class PrintJobProcessor : IAsyncDisposable
                     settings.UseTemplatePaperSettings));
             }
 
+            var spoolMs = step.ElapsedMilliseconds;
             LastJobSummary = $"{DateTime.Now:HH:mm:ss} printed {job.Kind} {job.Id}";
-            AppLog.Info(LastJobSummary);
+            AppLog.Info(
+                $"{LastJobSummary} (templateMs={templateMs} renderMs={renderMs} monoMs={monoMs} " +
+                $"spoolMs={spoolMs} totalMs={total.ElapsedMilliseconds})");
             JobFinished?.Invoke(job, true, null);
         }
         catch (Exception ex)
